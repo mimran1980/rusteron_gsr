@@ -56,9 +56,32 @@ fn persistent_subscription_context_stays_owned_by_rust() {}
 /// ```compile_fail,E0382
 /// # use rusteron_archive::*;
 /// fn check(subscription: &AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
-///     let _merge = AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;
+///     // SAFETY: the subscription stays on this thread while the merge lives
+///     let _merge = unsafe { AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)? };
 ///     archive.get_stop_position(0)?;
 ///     Ok(())
 /// }
 /// ```
 fn replay_merge_takes_the_archive() {}
+
+/// A replay merge polls its subscription's image, and the subscription can move to another
+/// thread, so creating one is `unsafe`.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_archive::*;
+/// fn check(subscription: &AeronSubscription, archive: AeronArchive) {
+///     AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0);
+/// }
+/// ```
+fn replay_merge_requires_unsafe() {}
+
+/// ```no_run
+/// # use rusteron_archive::*;
+/// fn check(subscription: &AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
+///     // SAFETY: the subscription stays on this thread and is not polled while the merge lives
+///     let merge = unsafe { AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)? };
+///     merge.poll_fn(|_, _| {}, 10)?;
+///     Ok(())
+/// }
+/// ```
+fn replay_merge_compiles_inside_unsafe() {}

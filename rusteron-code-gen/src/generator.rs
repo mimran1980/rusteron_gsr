@@ -5199,6 +5199,27 @@ mod tests {
     }
 
     #[test]
+    fn claim_finishers_and_conductor_thread_calls_require_unsafe() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/client.rs");
+        let bindings = crate::parse_bindings(&path);
+        let claim = api_methods(&bindings, "aeron_buffer_claim_t");
+        for name in ["commit", "abort"] {
+            assert_safe(&claim, name, false);
+        }
+        for name in ["new_zeroed_on_heap", "new_zeroed_on_stack", "length", "frame_header"] {
+            assert_safe(&claim, name, true);
+        }
+        assert_safe(
+            &api_methods(&bindings, "aeron_context_t"),
+            "set_use_conductor_agent_invoker",
+            false,
+        );
+        let client = api_methods(&bindings, "aeron_t");
+        assert_safe(&client, "main_idle_strategy", false);
+        assert_safe(&client, "main_do_work", true);
+    }
+
+    #[test]
     fn archive_ownership_transfers_are_not_generated_as_borrowed_getters() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/archive.rs");
         let bindings = crate::parse_bindings(&path);

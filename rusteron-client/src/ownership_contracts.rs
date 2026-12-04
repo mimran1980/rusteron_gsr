@@ -332,3 +332,126 @@ fn owned_assembler_does_not_hide_shared_callback_storage() {}
 /// }
 /// ```
 fn exclusive_supplier_offer_accepts_a_local_supplier() {}
+
+/// A buffer claim's pointers lead into a publication's term buffer, which the claim does not
+/// keep alive, and a default claim holds null pointers. Following them is `unsafe`.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(claim: &AeronBufferClaim) { claim.commit(); }
+/// ```
+fn buffer_claim_commit_requires_unsafe() {}
+
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(claim: &AeronBufferClaim) { claim.abort(); }
+/// ```
+fn buffer_claim_abort_requires_unsafe() {}
+
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(claim: &mut AeronBufferClaim) { claim.data(); }
+/// ```
+fn buffer_claim_data_requires_unsafe() {}
+
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(claim: &mut AeronBufferClaim) { claim.frame_header_mut(); }
+/// ```
+fn buffer_claim_frame_header_requires_unsafe() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(publication: &AeronPublication) -> Result<(), AeronOfferError> {
+///     let mut claim = AeronBufferClaim::default();
+///     publication.try_claim(8, &claim)?;
+///     // SAFETY: the claim succeeded and the publication is still open
+///     unsafe {
+///         claim.data().fill(1);
+///         claim.frame_header_mut();
+///         claim.commit()?;
+///         claim.abort()?;
+///     }
+///     Ok(())
+/// }
+/// ```
+fn buffer_claim_methods_compile_inside_unsafe() {}
+
+/// A CnC handle lent to a read cannot be swapped with another read's handle, which would
+/// outlive its own read.
+///
+/// ```compile_fail,E0308
+/// # use rusteron_client::*;
+/// fn check(dir: &std::ffi::CStr) {
+///     AeronCnc::read(dir, |outer| {
+///         AeronCnc::read(dir, |inner| std::mem::swap(outer, inner)).unwrap();
+///     })
+///     .unwrap();
+/// }
+/// ```
+fn cnc_read_handle_cannot_be_swapped() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(dir: &std::ffi::CStr) -> Result<(), AeronCError> {
+///     AeronCnc::read(dir, |cnc: &AeronCncRef| {
+///         cnc.get_to_driver_heartbeat_ms().unwrap();
+///     })
+/// }
+/// ```
+fn cnc_read_lends_a_shared_handle() {}
+
+/// The agent invoker runs conductor work on every thread that adds, closes or polls through
+/// the client, which `Aeron: Sync` cannot check, so opting in is `unsafe`.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(context: &AeronContext) { context.set_use_conductor_agent_invoker(true); }
+/// ```
+fn agent_invoker_opt_in_requires_unsafe() {}
+
+/// The idle strategy state also belongs to the background conductor thread.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(client: &Aeron) { client.main_idle_strategy(0); }
+/// ```
+fn client_idle_strategy_requires_unsafe() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(context: &AeronContext) -> Result<(), AeronCError> {
+///     // SAFETY: one thread drives the conductor and makes every add and close
+///     unsafe { context.set_use_conductor_agent_invoker(true)? };
+///     let client = Aeron::new(context)?;
+///     let work = client.main_do_work()?;
+///     // SAFETY: agent-invoker mode, on the thread that calls main_do_work
+///     unsafe { client.main_idle_strategy(work) };
+///     Ok(())
+/// }
+/// ```
+fn agent_invoker_compiles_inside_unsafe() {}
+
+/// A retained image shares its position with the subscription, which may move to another
+/// thread, so retaining one is `unsafe`.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscription) { subscription.image_at_index(0); }
+/// ```
+fn retained_image_by_index_requires_unsafe() {}
+
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscription) { subscription.image_by_session_id(1); }
+/// ```
+fn retained_image_by_session_requires_unsafe() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscription) -> Option<AeronImage> {
+///     // SAFETY: the image is polled only on this thread, while the subscription stays here
+///     unsafe { subscription.image_at_index(0).or_else(|| subscription.image_by_session_id(1)) }
+/// }
+/// ```
+fn retained_image_compiles_inside_unsafe() {}
