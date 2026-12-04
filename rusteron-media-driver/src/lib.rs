@@ -84,6 +84,8 @@ extern crate self as rusteron_media_driver;
 
 pub mod environment;
 pub mod extensions;
+#[cfg(doctest)]
+mod ownership_contracts;
 pub mod testing;
 
 impl AeronDriverContext {
@@ -197,8 +199,10 @@ impl AeronDriver {
 
             // Poll for work until Ctrl+C is pressed
             while !stop.load(Ordering::Acquire) {
-                let work = aeron_driver.main_do_work().map_err(AeronCError::capture_errmsg)?;
-                aeron_driver.main_idle_strategy(work);
+                // SAFETY: this thread called `start(true)` and holds the only handle
+                let work = unsafe { aeron_driver.main_do_work() }.map_err(AeronCError::capture_errmsg)?;
+                // SAFETY: as above
+                unsafe { aeron_driver.main_idle_strategy(work) };
             }
 
             info!("stopping media driver");

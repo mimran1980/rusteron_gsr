@@ -33,7 +33,8 @@ local until reviewed.
   clones of a context cannot change it afterwards. If client initialisation fails,
   the context can be changed and used again.
 - `AeronDriver` has one owner and is not `Send`, `Sync` or `Clone`. After `start(true)`,
-  the owning thread calls `main_do_work` and `main_idle_strategy`. Strategy callbacks split
+  the owning thread calls `main_do_work` and `main_idle_strategy`, which are `unsafe`
+  because Aeron C does not check how the driver was started. Strategy callbacks split
   mutable agent state from concurrent `Shared` reads. See [driver extensions](driver-extensions.md).
 - The client background conductor needs no manual calls. In agent-invoker mode, follow
   the [client agent-invoker rules](#client-agent-invoker).

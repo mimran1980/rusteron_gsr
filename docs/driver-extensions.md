@@ -17,7 +17,7 @@ Typed Rust hooks for the embedded media driver. One runnable file per extension 
   use native threads in dedicated and shared-network modes. INVOKER mode requires `start(true)`.
 - Call `start` once. After `start(true)`, call `main_do_work` and `main_idle_strategy`
   only from the thread that runs the main loop. After `start(false)`, do not call them.
-  Nothing enforces this.
+  Nothing enforces this, so both are `unsafe`.
 
 ## Extensions
 

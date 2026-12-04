@@ -37676,52 +37676,6 @@ impl<S: ResourceStorage<aeron_driver_t>> AeronDriver<S> {
             }
         }
     }
-    #[inline]
-    #[doc = "Call the Conductor (or Shared) main do_work duty cycle once."]
-    #[doc = ""]
-    #[doc = " Driver must have been created with manual_main_loop set to true."]
-    #[doc = ""]
-    #[doc = " \n# Return\n 0 for success and -1 for error."]
-    pub fn main_do_work(&self) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_driver_main_do_work),
-                [concat!("driver", ": ", stringify!(*mut aeron_driver_t)).to_string()].join(", ")
-            );
-            let result = aeron_driver_main_do_work(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Call the Conductor (or Shared) Idle Strategy."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `work_count` to pass to idle strategy."]
-    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_driver_main_idle_strategy),
-                [
-                    concat!("driver", ": ", stringify!(*mut aeron_driver_t)).to_string(),
-                    format!("{} = {:?}", "work_count", work_count)
-                ]
-                .join(", ")
-            );
-            let result = aeron_driver_main_idle_strategy(self.get_inner(), work_count.into());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            result.into()
-        }
-    }
     #[doc = r" Borrow this handle without cloning its owner."]
     #[inline(always)]
     pub fn as_ref(&self) -> Ref<'_, Self> {

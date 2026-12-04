@@ -359,6 +359,8 @@ or panic if the signature has no error result. Enabling the agent invoker and
 `main_idle_strategy()` are `unsafe`: in agent-invoker mode, `main_do_work()` must
 not overlap with registration or cleanup, which `Aeron: Sync` cannot check. See
 [client agent invoker](thread-safety.md#client-agent-invoker).
+`AeronDriver::main_do_work()` and `main_idle_strategy()` are `unsafe` too: call them
+only after `start(true)`, from the thread that runs the main loop.
 
 To share a client or regular publication, put it in an `Arc` or clone it. See
 [sharing across threads](client-guide.md#sharing-across-threads) for an example

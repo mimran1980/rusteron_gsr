@@ -11,6 +11,7 @@ Early history predating the available release tags is grouped separately.
   - Breaking: `AeronCnc::read` lends `&AeronCncRef` instead of `&mut AeronCncRef`, so a handle cannot be swapped into an outer read and used after its own read closes the file. Closures without a type annotation need no change.
   - Breaking: `AeronContext::set_use_conductor_agent_invoker` and `Aeron::main_idle_strategy` need `unsafe`. In agent-invoker mode Aeron C runs conductor work on every thread that adds, closes or drives the client, which `Aeron: Sync` cannot check. Outside that mode the background conductor thread owns the idle strategy state.
   - Breaking: `AeronSubscription::image_at_index`, `image_by_session_id` and `AeronArchiveReplayMerge::new` need `unsafe`. The image they retain shares the subscription's position, but the subscription is `Send`: polling both from two threads delivers fragments twice.
+  - Breaking: `AeronDriver::main_do_work` and `main_idle_strategy` need `unsafe`. Aeron C does not check that `start(true)` left the conductor to the caller, so after `start(false)` they race the conductor thread.
 
 ## 0.3.5
 
