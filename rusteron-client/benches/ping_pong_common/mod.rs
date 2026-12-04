@@ -99,8 +99,9 @@ fn wait_for_pong(
 ) -> Result<AeronImage, Box<dyn Error>> {
     let deadline = Instant::now() + timeout;
     loop {
+        // SAFETY: the caller keeps the subscription and polls only the image, on its own thread
         if publication.is_connected()
-            && let Some(image) = subscription.image_at_index(0)
+            && let Some(image) = unsafe { subscription.image_at_index(0) }
         {
             return Ok(image);
         }

@@ -131,7 +131,8 @@ fn the_image_position_follows_each_controlled_action() {
     let driver = driver();
     let client = client_for(&driver);
     let (publication, subscription) = connected_pair(&client, 9103);
-    let image = subscription.image_at_index(0).unwrap();
+    // SAFETY: the image and its subscription stay on this thread
+    let image = unsafe { subscription.image_at_index(0) }.unwrap();
     let start = image.position();
     let payloads = [vec![0xA1; 24], vec![0xB2; 300], vec![0xC3; 7]];
     let ends: Vec<i64> = payloads.iter().map(|payload| publish(&publication, payload)).collect();
@@ -237,15 +238,18 @@ fn lookups_find_only_the_images_the_subscription_holds() {
     let client = client_for(&driver);
     let (_publication, subscription) = connected_pair(&client, 9107);
     let count = subscription.image_count().unwrap() as usize;
-    let sessions: Vec<i32> = (0..count)
-        .map(|index| subscription.image_at_index(index).unwrap().session_id().unwrap())
-        .collect();
-    for &session in &sessions {
-        assert!(subscription.image_by_session_id(session).is_some(), "{session}");
+    // SAFETY: every image and the subscription stay on this thread
+    unsafe {
+        let sessions: Vec<i32> = (0..count)
+            .map(|index| subscription.image_at_index(index).unwrap().session_id().unwrap())
+            .collect();
+        for &session in &sessions {
+            assert!(subscription.image_by_session_id(session).is_some(), "{session}");
+        }
+        let unused = (i32::MIN..).find(|id| !sessions.contains(id)).unwrap();
+        assert!(subscription.image_by_session_id(unused).is_none());
+        assert!(subscription.image_at_index(count).is_none());
     }
-    let unused = (i32::MIN..).find(|id| !sessions.contains(id)).unwrap();
-    assert!(subscription.image_by_session_id(unused).is_none());
-    assert!(subscription.image_at_index(count).is_none());
 }
 
 // Each retained handle is a separate Rust value, but all of them read and move one native
@@ -256,8 +260,13 @@ fn retained_handles_to_one_image_share_its_position() {
     let client = client_for(&driver);
     let (publication, subscription) = connected_pair(&client, 9108);
     let session_id = publication.get_constants().unwrap().session_id();
-    let by_index = subscription.image_at_index(0).unwrap();
-    let by_session = subscription.image_by_session_id(session_id).unwrap();
+    // SAFETY: both images and the subscription stay on this thread
+    let (by_index, by_session) = unsafe {
+        (
+            subscription.image_at_index(0).unwrap(),
+            subscription.image_by_session_id(session_id).unwrap(),
+        )
+    };
     publish(&publication, b"shared");
     let start = by_session.position();
     eventually(|| (by_index.poll_fn(|_, _| {}, 1).unwrap() == 1).then_some(()));
@@ -270,7 +279,8 @@ fn a_retained_image_keeps_reading_after_its_subscription_handle_drops() {
     let driver = driver();
     let client = client_for(&driver);
     let (publication, subscription) = connected_pair(&client, 9109);
-    let image = subscription.image_at_index(0).unwrap();
+    // SAFETY: the image stays on this thread and the subscription is dropped, never moved
+    let image = unsafe { subscription.image_at_index(0) }.unwrap();
     drop(subscription);
     publish(&publication, b"after");
     let mut received = Vec::new();

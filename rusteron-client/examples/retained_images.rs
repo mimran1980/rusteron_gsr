@@ -43,7 +43,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let image = loop {
-        if let Some(image) = subscription.image_by_session_id(publication.session_id()) {
+        // SAFETY: the image and its subscription stay on this thread
+        if let Some(image) = unsafe { subscription.image_by_session_id(publication.session_id()) } {
             break image;
         }
         if Instant::now() > deadline {

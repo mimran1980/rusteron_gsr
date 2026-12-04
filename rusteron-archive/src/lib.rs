@@ -2001,17 +2001,20 @@ mod tests {
             archive.get_max_recorded_position(recording_id)
         );
 
-        let replay_merge = AeronArchiveReplayMerge::new(
-            &subscription,
-            archive.clone(),
-            &replay_channel,
-            &replay_destination,
-            &live_destination,
-            recording_id,
-            start_position,
-            Aeron::epoch_clock(),
-            60_000,
-        )?;
+        // SAFETY: the subscription stays on this thread and is never polled during the merge
+        let replay_merge = unsafe {
+            AeronArchiveReplayMerge::new(
+                &subscription,
+                archive.clone(),
+                &replay_channel,
+                &replay_destination,
+                &live_destination,
+                recording_id,
+                start_position,
+                Aeron::epoch_clock(),
+                60_000,
+            )?
+        };
 
         info!(
             "ReplayMerge initialization: recordingId={}, startPosition={}, subscriptionChannel={:?}, replayChannel={:?}, replayDestination={:?}, liveDestination={:?}",
@@ -2474,7 +2477,8 @@ mod tests {
                 assert!(Instant::now() < deadline, "live replay did not connect");
                 sleep(Duration::from_millis(1));
             }
-            let image = subscription.image_at_index(0).ok_or("live replay image is missing")?;
+            // SAFETY: the image and its subscription stay on this thread
+            let image = unsafe { subscription.image_at_index(0) }.ok_or("live replay image is missing")?;
             assert!(!image.is_end_of_stream());
             assert_eq!(
                 subscription.poll_fn(|_, _| panic!("empty recording produced a fragment"), 10)?,

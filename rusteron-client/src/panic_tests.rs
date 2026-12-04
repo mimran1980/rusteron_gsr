@@ -219,7 +219,8 @@ fn block_poll_redelivers_the_block() {
             ipc.subscription.block_poll_fn(|buffer, _, _| f(buffer), 1 << 16);
         }),
         ("image", 5005, |ipc, f| {
-            let image = ipc.subscription.image_at_index(0).expect("connected image");
+            // SAFETY: the image and its subscription stay on the test thread
+            let image = unsafe { ipc.subscription.image_at_index(0) }.expect("connected image");
             image.block_poll_fn(|buffer, _, _| f(buffer), 1 << 16).unwrap();
         }),
     ];
@@ -283,7 +284,8 @@ fn image_poll_variants_redeliver() {
     ];
     for (i, (name, poll)) in variants.into_iter().enumerate() {
         let ipc = ipc(5100 + i as i32);
-        let mut image = ipc.subscription.image_at_index(0).expect("connected image");
+        // SAFETY: the image and its subscription stay on the test thread
+        let mut image = unsafe { ipc.subscription.image_at_index(0) }.expect("connected image");
         offer(&ipc.publication, 1..=3);
 
         let mut seen = vec![];
@@ -446,7 +448,8 @@ fn direct_poll_recovers_after_panic_without_shared_callback_storage() {
 fn direct_image_poll_accepts_an_owned_fragment_assembler() {
     let ipc = ipc(5037);
     offer(&ipc.publication, [1, 2]);
-    let image = ipc.subscription.image_at_index(0).unwrap();
+    // SAFETY: the image and its subscription stay on the test thread
+    let image = unsafe { ipc.subscription.image_at_index(0) }.unwrap();
     let mut seen = Vec::new();
     {
         let mut assembler = FragmentAssembler::new(|bytes: &[u8], _: &AeronHeader| seen.push(value(bytes))).unwrap();
@@ -815,7 +818,8 @@ fn closure_assembler_reassembles_across_polls_and_closures() {
     let mut ipc = ipc(5040);
     let length = ipc.publication.max_payload_length().unwrap() + 17;
     let mut assembler = AeronFragmentClosureAssembler::new().unwrap();
-    let image = ipc.subscription.image_at_index(0).unwrap();
+    // SAFETY: the image and its subscription stay on the test thread
+    let image = unsafe { ipc.subscription.image_at_index(0) }.unwrap();
     wait(|| ipc.publication.offer(&vec![0xA5; length]).is_ok());
 
     let mut whole = Vec::new();
@@ -917,7 +921,8 @@ fn controlled_closure_assembler_abort_and_panic_redeliver() {
     assert_eq!(panic_message(&*payload), "boom");
 
     // the panicking message 2 comes back, this time through an image poll
-    let image = ipc.subscription.image_at_index(0).unwrap();
+    // SAFETY: the image and its subscription stay on the test thread
+    let image = unsafe { ipc.subscription.image_at_index(0) }.unwrap();
     wait(|| {
         let handler = &mut assembler.with(|msg, _| {
             seen.push(value(msg));

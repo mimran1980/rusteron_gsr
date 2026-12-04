@@ -472,7 +472,13 @@ impl AeronArchiveReplayMerge {
     /// merge is waiting for and stall it until `merge_progress_timeout_ms`. Pass
     /// `archive.clone()` only if you need the archive afterwards, and leave it unused until
     /// the merge is dropped
-    pub fn new(
+    ///
+    /// # Safety
+    /// The merge keeps `subscription` open and polls its image on this thread. Until the
+    /// merge drops, keep the subscription on this thread, and do not poll it from inside a
+    /// merge poll: the subscription is `Send`, and Aeron C does not synchronise the image
+    /// position, so a poll on another thread, or a nested one, delivers fragments twice
+    pub unsafe fn new(
         subscription: &AeronSubscription,
         archive: AeronArchive,
         replay_channel: &std::ffi::CStr,

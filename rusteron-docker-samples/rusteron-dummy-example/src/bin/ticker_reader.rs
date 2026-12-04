@@ -49,18 +49,21 @@ fn main() -> Result<()> {
                             Handlers::NONE,
                             Duration::from_secs(5),
                         )?;
-                        let merge = AeronArchiveReplayMerge::new(
-                            &subscription,
-                            archive.clone(),
-                            &replay_channel.as_str().into_c_string(),
-                            c"aeron:udp?endpoint=localhost:0",
-                            // the writer's channel is already a full URI
-                            &TICKER_CHANNEL.into_c_string(),
-                            record.recording_id,
-                            record.start_position,
-                            Aeron::epoch_clock(),
-                            10_000,
-                        )?;
+                        // SAFETY: the subscription stays on this thread and is never polled inside a merge poll
+                        let merge = unsafe {
+                            AeronArchiveReplayMerge::new(
+                                &subscription,
+                                archive.clone(),
+                                &replay_channel.as_str().into_c_string(),
+                                c"aeron:udp?endpoint=localhost:0",
+                                // the writer's channel is already a full URI
+                                &TICKER_CHANNEL.into_c_string(),
+                                record.recording_id,
+                                record.start_position,
+                                Aeron::epoch_clock(),
+                                10_000,
+                            )?
+                        };
 
                         // poll only the merge until it finishes: the archive client must not be used meanwhile
                         let (mut count, mut bytes) = (0usize, 0usize);

@@ -711,23 +711,30 @@ impl AeronSubscription {
     ///
     /// Each call returns a new handle, and every handle to the same image shares one position
     /// with the subscription, which the borrow checker cannot see. Do not poll one handle
-    /// inside a poll of another handle to the same image or of its subscription, and do not
-    /// keep polling it on this thread after the subscription moves to another thread. Either
-    /// one races on the image position and can deliver fragments twice. Aeron Java and C++
-    /// do not check for this either
+    /// inside a poll of another handle to the same image or of its subscription: that
+    /// delivers fragments twice. Aeron Java and C++ do not check for this either
     ///
     /// The image is one publisher session: a publisher that reconnects with a new session
     /// is a new image, so poll the subscription, or fetch the new image, to follow it. To
     /// keep an image passed to an image callback, whose arguments are valid only during the
     /// call, retain it here (or with [`Self::image_by_session_id`]) on your own subscription.
-    pub fn image_at_index(&self, index: usize) -> Option<AeronImage> {
+    ///
+    /// # Safety
+    /// The subscription is `Send`, but the image and its clones stay on this thread. Poll
+    /// them only while the subscription is used on this thread too: never after it moves to
+    /// another thread, and never while another thread polls it. Aeron C does not synchronise
+    /// the image position, so such polls race and deliver fragments twice
+    pub unsafe fn image_at_index(&self, index: usize) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_at_index(self.get_inner(), index) };
         self.wrap_retained_image(image)
     }
 
     /// A retained image handle for `session_id`, or `None` when no such image exists.
     /// Same automatic-release semantics as [`Self::image_at_index`].
-    pub fn image_by_session_id(&self, session_id: i32) -> Option<AeronImage> {
+    ///
+    /// # Safety
+    /// As for [`Self::image_at_index`]
+    pub unsafe fn image_by_session_id(&self, session_id: i32) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_by_session_id(self.get_inner(), session_id) };
         self.wrap_retained_image(image)
     }
