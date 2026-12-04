@@ -473,11 +473,13 @@ impl AeronArchiveReplayMerge {
     /// `archive.clone()` only if you need the archive afterwards, and leave it unused until
     /// the merge is dropped
     ///
+    /// Do not poll the subscription from inside a merge poll: that delivers fragments twice
+    ///
     /// # Safety
-    /// The merge keeps `subscription` open and polls its image on this thread. Until the
-    /// merge drops, keep the subscription on this thread, and do not poll it from inside a
-    /// merge poll: the subscription is `Send`, and Aeron C does not synchronise the image
-    /// position, so a poll on another thread, or a nested one, delivers fragments twice
+    /// The merge keeps `subscription` open and polls its images on this thread. Until the
+    /// merge drops, use the subscription only on this thread too: it is `Send`, and Aeron C
+    /// reads and writes the image position without synchronisation, so a poll on another
+    /// thread races the merge, which is undefined behaviour
     pub unsafe fn new(
         subscription: &AeronSubscription,
         archive: AeronArchive,

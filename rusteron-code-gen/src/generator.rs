@@ -109,6 +109,7 @@ const RAW_LIFECYCLE_FNS: &[&str] = &[
     // the owned `AeronImage` retains on creation and releases on drop
     "aeron_subscription_image_retain",
     "aeron_subscription_image_release",
+    "aeron_image_release",
     // `revoke_with_handler` checks for the last owning handle first
     "aeron_exclusive_publication_revoke",
     // the safe setter keeps the listener alive as long as the context
@@ -136,10 +137,36 @@ const IGNORED_NATIVE_POINTERS: &[&str] = &[
 /// Calls with a threading contract `Aeron: Send + Sync` cannot check. In agent-invoker mode
 /// Aeron C runs conductor work inline on every thread that adds, closes or drives the client
 /// (`invoker_mode` in `aeron_client_conductor.c`), and the idle strategy writes state that the
-/// background conductor thread also uses, with no invoker check (`aeron_client.c`)
+/// background conductor thread also uses, with no invoker check (`aeron_client.c`). A name
+/// list, because no structural rule can find them: the invoker setter has the signature of
+/// every other bool setter, and nothing in `main_idle_strategy`'s shows that, unlike
+/// `main_do_work`, C does not check the mode
 const CONDUCTOR_THREAD_FNS: &[&str] = &[
     "aeron_context_set_use_conductor_agent_invoker",
     "aeron_main_idle_strategy",
+];
+
+/// Safe methods that may run on the client conductor thread while another thread polls. Image
+/// callbacks lend their subscription and image to that thread (see
+/// [`lent_to_conductor_callbacks`]), and any other safe method of a lent type exists only on
+/// the owning handle: polls, `position` and `reject` read the subscriber position without
+/// synchronisation, and `is_connected` and `image_count` move the image list on, which lets
+/// the conductor free a list the polling thread may still be reading. Checked by reading Aeron
+/// C: each entry reads only fields fixed at creation, counters or acquire loads. A missing
+/// entry is safe, as the method then needs the owning handle
+const CONDUCTOR_THREAD_SAFE_FNS: &[&str] = &[
+    "aeron_image_constants",
+    "aeron_image_is_closed",
+    "aeron_image_end_of_stream_position",
+    "aeron_image_is_end_of_stream",
+    "aeron_image_active_transport_count",
+    "aeron_image_is_publication_revoked",
+    "aeron_subscription_constants",
+    "aeron_subscription_is_closed",
+    "aeron_subscription_channel_status",
+    "aeron_subscription_local_sockaddrs",
+    "aeron_subscription_resolved_endpoint",
+    "aeron_subscription_try_resolve_channel_endpoint_port",
 ];
 
 /// Native getters whose output struct holds pointers into the queried handle. The lifetime-bound
@@ -254,11 +281,11 @@ impl MethodUnsafety {
             ),
             (
                 self.follows_slot_pointers,
-                "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one.",
+                "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, and that handle and its client must still be open: closing either unmaps the buffer. The claim must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. No slice or header from `data` or `frame_header_mut`, of this struct or a clone, may be in use during the call. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one.",
             ),
             (
                 self.conductor_thread,
-                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every `main_do_work`, `main_idle_strategy`, add, close and handler change runs conductor work on the calling thread: make them from one thread at a time, including blocking helpers and Archive calls. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state.",
+                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state.",
             ),
         ];
         reasons
@@ -947,6 +974,25 @@ impl CWrapper {
             })
     }
 
+    /// A live object that C allocates and closes, such as the client, the driver or a context,
+    /// rather than a value. Its native threads may change its fields at any time
+    pub(crate) fn is_native_object(&self) -> bool {
+        self.methods.iter().any(|method| {
+            method.arguments.iter().any(Arg::is_double_mut_pointer) && self.find_close_method(method).is_some()
+        })
+    }
+
+    /// A field embedding a native struct, or an array of them, such as the driver's agents or
+    /// a context's command queues, rather than a number or pointer
+    fn embeds_native_struct(field: &Arg, wrappers: &BTreeMap<String, CWrapper>) -> bool {
+        let element = match field.as_type() {
+            Type::Array(array) => *array.elem,
+            other => other,
+        };
+        matches!(&element, Type::Path(path)
+            if path.path.segments.last().is_some_and(|segment| wrappers.contains_key(&segment.ident.to_string())))
+    }
+
     fn has_invalid_zero(&self) -> bool {
         self.fields
             .iter()
@@ -1049,7 +1095,8 @@ impl CWrapper {
         wrappers: &BTreeMap<String, CWrapper>,
         closure_handlers: &Vec<CHandler>,
         ref_getters: &mut Vec<TokenStream>,
-    ) -> Vec<TokenStream> {
+    ) -> Vec<(TokenStream, bool)> {
+        let lent_to_conductor = lent_to_conductor_callbacks(self, closure_handlers);
         self.methods
             .iter()
             .filter(|m| !m.arguments.iter().any(|arg| arg.is_double_mut_pointer()))
@@ -1312,16 +1359,28 @@ impl CWrapper {
                         }
                     });
                 }
+                // `start` of a client or driver that C allocates: it spawns threads, so Rust
+                // records it and refuses overlapping or repeated starts
+                let starts_native_object = method.struct_method_name == "start" && self.is_native_object();
                 let set_closed = if (["aeron_context_t", "aeron_driver_context_t", "aeron_archive_context_t", "aeron_archive_persistent_subscription_context_t"].contains(&self.type_name.as_str()) && method.fn_name.contains("_set_"))
                     || method.fn_name == "aeron_driver_validate_and_apply_affinity_configuration" {
                     if method.return_type.is_c_raw_int() { quote! { self.inner.check_configurable()?; } }
                     else { quote! { self.inner.check_configurable().expect("context cannot be changed after use"); } }
-                } else if method.fn_name == "aeron_start" {
-                    let started = quote! {
-                        if __owner.started.load(std::sync::atomic::Ordering::Acquire) { return Ok(0); }
+                } else if starts_native_object {
+                    // A plain start is idempotent. A start with options cannot apply them twice:
+                    // after the driver's `start(true)`, Aeron C would let `start(false)` start the
+                    // conductor thread under the caller's main loop
+                    let started = if method.arguments.len() == 1 {
+                        quote! { if __owner.started.load(std::sync::atomic::Ordering::Acquire) { return Ok(0); } }
+                    } else {
+                        quote! {
+                            if __owner.started.load(std::sync::atomic::Ordering::Acquire) {
+                                return Err(AeronCError::with_message(-1, "already started"));
+                            }
+                        }
                     };
                     quote! {
-                        let __owner = self.inner.as_owned().ok_or_else(|| AeronCError::with_message(-1, "manual conductor operations require an owning client handle"))?;
+                        let __owner = self.inner.as_owned().ok_or_else(|| AeronCError::with_message(-1, "starting requires the owning handle"))?;
                         #started
                         let __operation = __owner.operation_guard()?;
                         #started
@@ -1334,7 +1393,7 @@ impl CWrapper {
                 let mark_output_poll_complete = if finish_async_poll {
                     quote! { if err_code != 0 { if let Some(owner) = self.inner.as_owned() { owner.mark_resource_released(); } } }
                 } else { quote! {} };
-                let mark_started = if method.fn_name == "aeron_start" {
+                let mark_started = if starts_native_object {
                     quote! { if result >= 0 { __owner.started.store(true, std::sync::atomic::Ordering::Release); } }
                 } else { quote! {} };
                 Self::add_mut_string_methods_if_applicable(method, &fn_name, uses_self, &method_docs, &mut additional_methods);
@@ -1568,7 +1627,7 @@ impl CWrapper {
                 // level to every method on `aeron_archive_t`, covering the main body plus the
                 // `additional_methods` (_fn variants, out-param getters, string getters)
                 // which all live in this same closure scope.
-                if self.type_name == "aeron_archive_t" {
+                let tokens = if self.type_name == "aeron_archive_t" {
                     __method_tokens
                         .to_string()
                         .replace("AeronCError", "AeronArchiveError")
@@ -1576,7 +1635,15 @@ impl CWrapper {
                         .expect("AeronArchiveError token substitution must yield valid tokens")
                 } else {
                     __method_tokens
-                }
+                };
+                // Unsafe methods state their own contract; the rest must not run on the
+                // conductor thread through a handle lent to a callback
+                let owner_thread_only = lent_to_conductor
+                    && uses_self
+                    && !unsafety.any()
+                    && !unchecked_text
+                    && !CONDUCTOR_THREAD_SAFE_FNS.contains(&method.fn_name.as_str());
+                (tokens, owner_thread_only)
             })
             .collect()
     }
@@ -1896,7 +1963,17 @@ impl CWrapper {
                         _owner: std::marker::PhantomData,
                     }) };
                 }
+                let copies_live_struct = self.is_native_object() && Self::embeds_native_struct(&arg, cwrappers);
                 let (field_unsafety, field_safety_docs) = match return_type.to_string().as_str() {
+                    _ if copies_live_struct => (
+                        quote! { unsafe },
+                        quote! {
+                            /// # Safety
+                            /// This copies a struct that the native object's own threads may be
+                            /// changing, such as an agent or a command queue. Call it only while no
+                            /// native thread uses the object, such as before the driver starts.
+                        },
+                    ),
                     "& str"
                         if crate::string_views::field(self, field_name)
                             == crate::string_views::StringView::Unchecked =>
@@ -3505,6 +3582,22 @@ fn is_callback_only(type_name: &str, wrappers: &BTreeMap<String, CWrapper>, hand
     in_callback && !produced && !held
 }
 
+/// An opaque native object, reachable only through handles, that C passes to a retained
+/// callback, which runs later on the conductor thread while the object's owning handle may be
+/// in use on another thread. Shared handles are safe there; any other such handle may only use
+/// [`CONDUCTOR_THREAD_SAFE_FNS`] when borrowed. Plain structs passed to callbacks are data
+/// for the call, with no owning handle elsewhere
+fn lent_to_conductor_callbacks(wrapper: &CWrapper, handlers: &[CHandler]) -> bool {
+    let type_name = wrapper.type_name.as_str();
+    wrapper.opaque
+        && !handle_is_shared(type_name)
+        && handlers
+            .iter()
+            .filter(|handler| !is_sync_handler_type(&handler.type_name))
+            .flat_map(|handler| &handler.args)
+            .any(|arg| arg.is_any_pointer() && !arg.is_double_mut_pointer() && arg.base_type() == type_name)
+}
+
 #[cfg(test)]
 mod is_callback_only_tests {
     use super::*;
@@ -3696,9 +3789,15 @@ pub fn generate_rust_code(
 
     let mut ref_getters = vec![];
 
-    let generated_methods = wrapper.generate_methods(wrappers, closure_handlers, &mut ref_getters);
+    let (owner_thread_methods, generated_methods): (Vec<_>, Vec<_>) = wrapper
+        .generate_methods(wrappers, closure_handlers, &mut ref_getters)
+        .into_iter()
+        .partition(|(_, owner_thread_only)| *owner_thread_only);
+    let owner_thread_methods = owner_thread_methods.into_iter().map(|(tokens, _)| tokens).collect_vec();
+    let generated_methods = generated_methods.into_iter().map(|(tokens, _)| tokens).collect_vec();
     // Associated functions stay on the default handle so `Aeron::nano_clock()`
-    // does not need a storage type argument. Receiver methods work on all storage.
+    // does not need a storage type argument. Receiver methods work on all storage,
+    // except those a borrowed handle could run on the conductor thread.
     let method_impl: syn::ItemImpl =
         syn::parse2(quote! { impl Placeholder { #(#generated_methods)* } }).expect("generated methods");
     let (static_methods, methods): (Vec<_>, Vec<_>) = method_impl
@@ -4622,7 +4721,8 @@ pub fn generate_rust_code(
         }
     };
 
-    let copy_out_impl = if wrapper.opaque {
+    // A live object's native threads may be writing it while a by-value copy reads it
+    let copy_out_impl = if wrapper.opaque || wrapper.is_native_object() {
         quote! {}
     } else {
         quote! {
@@ -4790,6 +4890,7 @@ pub fn generate_rust_code(
 
         impl #class_name<#owner_storage> {
             #(#constructor)*
+            #(#owner_thread_methods)*
         }
         impl #class_name {
             #(#static_methods)*
@@ -5300,6 +5401,118 @@ mod tests {
         let client = api_methods(&bindings, "aeron_t");
         assert_safe(&client, "main_idle_strategy", false);
         assert_safe(&client, "main_do_work", true);
+    }
+
+    /// The invoker setter has the shape of any bool setter, so only its name can mark it.
+    /// A renamed or removed entry would leave the call safe without failing anything else
+    #[test]
+    fn conductor_thread_lists_name_real_functions() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/client.rs");
+        let bindings = crate::parse_bindings(&path);
+        let functions: BTreeSet<_> = bindings
+            .wrappers
+            .values()
+            .flat_map(|wrapper| &wrapper.methods)
+            .map(|method| method.fn_name.as_str())
+            .collect();
+        for name in CONDUCTOR_THREAD_FNS.iter().chain(CONDUCTOR_THREAD_SAFE_FNS) {
+            assert!(functions.contains(name), "{name}");
+        }
+    }
+
+    /// Generated methods kept off borrowed handles because they must not run on the conductor
+    fn owner_thread_methods(bindings: &CBinding, native: &str) -> BTreeSet<String> {
+        bindings.wrappers[native]
+            .generate_methods(&bindings.wrappers, &bindings.handlers, &mut vec![])
+            .into_iter()
+            .filter(|(_, owner_thread_only)| *owner_thread_only)
+            .flat_map(|(tokens, _)| {
+                syn::parse2::<syn::ItemImpl>(quote! { impl Placeholder { #tokens } })
+                    .unwrap()
+                    .items
+            })
+            .filter_map(|item| match item {
+                ImplItem::Fn(item) => Some(item.sig.ident.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Image callbacks lend their subscription and image to the conductor thread, so only
+    /// the owner may consume. A new lent type needs its methods checked against Aeron C
+    #[test]
+    fn lent_handles_consume_only_through_their_owner() {
+        for file in ["client", "archive", "media-driver"] {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{file}.rs"));
+            let bindings = crate::parse_bindings(&path);
+            let lent = bindings
+                .wrappers
+                .values()
+                .filter(|wrapper| lent_to_conductor_callbacks(wrapper, &bindings.handlers))
+                .map(|wrapper| wrapper.type_name.as_str())
+                .collect_vec();
+            assert_eq!(lent, ["aeron_image_t", "aeron_subscription_t"], "{file}");
+            assert_eq!(
+                owner_thread_methods(&bindings, "aeron_subscription_t"),
+                [
+                    "block_poll",
+                    "block_poll_fn",
+                    "controlled_poll",
+                    "controlled_poll_fn",
+                    "image_count",
+                    "is_connected",
+                    "poll",
+                    "poll_fn",
+                ]
+                .map(String::from)
+                .into(),
+                "{file}"
+            );
+            let image = owner_thread_methods(&bindings, "aeron_image_t");
+            assert!(
+                image.contains("position") && image.contains("reject") && image.contains("poll"),
+                "{image:?}"
+            );
+            let shared = api_methods(&bindings, "aeron_image_t");
+            for name in [
+                "get_constants",
+                "is_closed",
+                "is_end_of_stream",
+                "active_transport_count",
+            ] {
+                assert!(!image.contains(name) && shared.contains_key(name), "{name}");
+            }
+            assert_safe(&shared, "release", false);
+        }
+    }
+
+    /// Only a client or driver that C allocates records its start; the driver's options make
+    /// a second start an error
+    #[test]
+    fn native_object_starts_are_guarded() {
+        for (file, native) in [("client", "aeron_t"), ("media-driver", "aeron_driver_t")] {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{file}.rs"));
+            let bindings = crate::parse_bindings(&path);
+            let start = api_methods(&bindings, native)["start"].to_token_stream().to_string();
+            assert!(start.contains("started . load"), "{start}");
+        }
+    }
+
+    /// The driver's agents and a driver context's queues change under the driver's threads
+    #[test]
+    fn live_struct_copies_require_unsafe() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
+        let bindings = crate::parse_bindings(&path);
+        let driver = api_methods(&bindings, "aeron_driver_t");
+        for name in ["conductor", "native_resource_agent", "sender", "receiver", "runners"] {
+            assert_safe(&driver, name, false);
+        }
+        assert_safe(&driver, "context", true);
+        let context = api_methods(&bindings, "aeron_driver_context_t");
+        assert_safe(&context, "conductor_command_queue", false);
+        // values that C neither allocates nor runs keep their safe copies
+        let header = api_methods(&bindings, "aeron_header_values_t");
+        assert_safe(&header, "frame", true);
     }
 
     #[test]

@@ -21,11 +21,15 @@ local until reviewed.
 - `AeronSubscription` is `Send` but not `Sync`. Create it on one thread and move it to
   the thread that polls it. Exclusive publications and images stay local.
 - A retained image from `image_at_index` or `image_by_session_id` keeps the
-  subscription's native object alive. Do not poll it inside a poll of its own
-  subscription, and do not keep polling it on this thread after the subscription
-  moves to another one. Both race on the image position and can deliver fragments
-  twice. The subscription is `Send` and the image is not tied to it, so the compiler
-  cannot check this: both getters, and `AeronArchiveReplayMerge::new`, are `unsafe`.
+  subscription's native object alive. Do not use it after the subscription moves to
+  another thread: Aeron C reads and writes the image position without synchronisation,
+  so the threads race. The subscription is `Send` and the image is not tied to it, so the
+  compiler cannot check this: both getters, and `AeronArchiveReplayMerge::new`, are
+  `unsafe`. Polling it inside a poll of its own subscription delivers fragments twice.
+- Image callbacks run on the client conductor thread while your thread polls. The
+  `&AeronSubscriptionRef` and `&AeronImageRef` they receive offer only what is safe
+  there: constants, `is_closed`, end-of-stream and status reads. Polls, `position`,
+  `reject`, `is_connected`, `image_count` and `for_each_image` need the owning handle.
 - Native cleanup runs when the last owning handle drops. `close()` on a shared handle
   releases that handle's reference. Other clones and active claims stay valid.
   Explicit native removal APIs bypass this and are unsafe.

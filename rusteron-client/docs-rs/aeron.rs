@@ -1,4 +1,3 @@
-
 type aeron_client_registering_resource_t = aeron_client_registering_resource_stct;
 unsafe impl NativeResource for aeron_agent_runner_t {
     type Policy = LocalResource;
@@ -5901,7 +5900,7 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     #[doc = ""]
     #[doc = " \n# Return\n 0 for success or -1 for error."]
     #[doc = "# Safety"]
-    #[doc = "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one."]
+    #[doc = "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, and that handle and its client must still be open: closing either unmaps the buffer. The claim must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. No slice or header from `data` or `frame_header_mut`, of this struct or a clone, may be in use during the call. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one."]
     pub unsafe fn commit(&self) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
@@ -5925,7 +5924,7 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     #[doc = ""]
     #[doc = " \n# Return\n 0 for success or -1 for error."]
     #[doc = "# Safety"]
-    #[doc = "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one."]
+    #[doc = "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, and that handle and its client must still be open: closing either unmaps the buffer. The claim must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. No slice or header from `data` or `frame_header_mut`, of this struct or a clone, may be in use during the call. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one."]
     pub unsafe fn abort(&self) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
@@ -8702,7 +8701,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[inline]
     #[doc = "Whether to use an invoker to control the conductor agent or spawn a thread."]
     #[doc = "# Safety"]
-    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every `main_do_work`, `main_idle_strategy`, add, close and handler change runs conductor work on the calling thread: make them from one thread at a time, including blocking helpers and Archive calls. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state."]
+    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state."]
     pub unsafe fn set_use_conductor_agent_invoker(&self, value: bool) -> Result<i32, AeronCError> {
         self.inner.check_configurable()?;
         unsafe {
@@ -14027,122 +14026,7 @@ impl<S: ResourceStorage<aeron_image_t>> core::fmt::Debug for AeronImage<S> {
             .finish()
     }
 }
-impl AeronImage<LiveCResource<aeron_image_t>> {}
-impl AeronImage {}
-impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
-    #[inline]
-    #[doc = "Release an image that was retained by aeron_subscription_image_by_session_id or"]
-    #[doc = " aeron_subscription_image_at_index."]
-    #[doc = ""]
-    #[doc = " Unlike aeron_subscription_image_release, this function unconditionally decrements the reference"]
-    #[doc = " count and is safe to call after the image has become unavailable (i.e. after it has been removed"]
-    #[doc = " from the subscription's image list)."]
-    #[doc = ""]
-    #[doc = " \n# Return\n 0 for success and -1 for error."]
-    pub fn release(&self) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_release),
-                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
-            );
-            let result = aeron_image_release(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Fill in a structure with the constants in use by a image."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `constants` structure to fill in with the constants"]
-    #[doc = " \n# Return\n 0 for success and -1 for error."]
-    #[doc = "# Safety"]
-    #[doc = "The output may contain borrowed native pointers. Do not use those pointers after the queried handle is dropped or changed. Prefer the lifetime-bound `get_constants`, `get_buffers` or `get_values` method."]
-    pub unsafe fn constants(
-        &self,
-        constants: &AeronImageConstants<impl ResourceStorage<aeron_image_constants_t>>,
-    ) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_constants),
-                [
-                    concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string(),
-                    concat!("constants", ": ", stringify!(*mut aeron_image_constants_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_image_constants(self.get_inner(), constants.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Fill in a structure with the constants in use by a image."]
-    #[doc = ""]
-    pub fn get_constants(&self) -> Result<AeronImageConstants<ScopedInline<'_, aeron_image_constants_t>>, AeronCError> {
-        let mut value = std::mem::MaybeUninit::uninit();
-        let code = unsafe { aeron_image_constants(self.get_inner(), value.as_mut_ptr()) };
-        if code < 0 {
-            return Err(AeronCError::from_code(code));
-        }
-        Ok(AeronImageConstants::from_resource(ScopedInline {
-            value: Inline::new(unsafe { value.assume_init() }),
-            _owner: std::marker::PhantomData,
-        }))
-    }
-    #[inline]
-    #[doc = "`get_constants()?.correlation_id()`. Call `get_constants()` once to read several fields"]
-    pub fn correlation_id(&self) -> Result<i64, AeronCError> {
-        Ok(self.get_constants()?.correlation_id())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.join_position()`. Call `get_constants()` once to read several fields"]
-    pub fn join_position(&self) -> Result<i64, AeronCError> {
-        Ok(self.get_constants()?.join_position())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.position_bits_to_shift()`. Call `get_constants()` once to read several fields"]
-    pub fn position_bits_to_shift(&self) -> Result<usize, AeronCError> {
-        Ok(self.get_constants()?.position_bits_to_shift())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.term_buffer_length()`. Call `get_constants()` once to read several fields"]
-    pub fn term_buffer_length(&self) -> Result<usize, AeronCError> {
-        Ok(self.get_constants()?.term_buffer_length())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.mtu_length()`. Call `get_constants()` once to read several fields"]
-    pub fn mtu_length(&self) -> Result<usize, AeronCError> {
-        Ok(self.get_constants()?.mtu_length())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.session_id()`. Call `get_constants()` once to read several fields"]
-    pub fn session_id(&self) -> Result<i32, AeronCError> {
-        Ok(self.get_constants()?.session_id())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.initial_term_id()`. Call `get_constants()` once to read several fields"]
-    pub fn initial_term_id(&self) -> Result<i32, AeronCError> {
-        Ok(self.get_constants()?.initial_term_id())
-    }
-    #[inline]
-    #[doc = "`get_constants()?.subscriber_position_id()`. Call `get_constants()` once to read several fields"]
-    pub fn subscriber_position_id(&self) -> Result<i32, AeronCError> {
-        Ok(self.get_constants()?.subscriber_position_id())
-    }
+impl AeronImage<LiveCResource<aeron_image_t>> {
     #[inline]
     #[doc = "The position this image has been consumed to by the subscriber."]
     #[doc = ""]
@@ -14156,88 +14040,6 @@ impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
                 [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
             );
             let result = aeron_image_position(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            result.into()
-        }
-    }
-    #[inline]
-    #[must_use]
-    #[doc = "Is the current consumed position at the end of the stream?"]
-    #[doc = ""]
-    #[doc = " \n# Return\n true if at the end of the stream or false if not."]
-    pub fn is_end_of_stream(&self) -> bool {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_is_end_of_stream),
-                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
-            );
-            let result = aeron_image_is_end_of_stream(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            result.into()
-        }
-    }
-    #[inline]
-    #[doc = "The position the stream reached when EOS was received from the publisher. The position will be"]
-    #[doc = " INT64_MAX until the stream ends and EOS is set."]
-    #[doc = ""]
-    #[doc = " \n# Return\n position the stream reached when EOS was received from the publisher. Or -1 for error."]
-    pub fn end_of_stream_position(&self) -> i64 {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_end_of_stream_position),
-                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
-            );
-            let result = aeron_image_end_of_stream_position(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            result.into()
-        }
-    }
-    #[inline]
-    #[doc = "Count of observed active transports within the image liveness timeout."]
-    #[doc = ""]
-    #[doc = " If the image is closed, then this is 0. This may also be 0 if no actual datagrams have arrived. IPC"]
-    #[doc = " Images also will be 0."]
-    #[doc = ""]
-    #[doc = " \n# Return\n count of active transports - 0 if Image is closed, no datagrams yet, or IPC. Or -1 for error."]
-    pub fn active_transport_count(&self) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_active_transport_count),
-                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
-            );
-            let result = aeron_image_active_transport_count(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[must_use]
-    #[doc = "Was the associated publication revoked?"]
-    #[doc = ""]
-    #[doc = " \n# Return\n true if the associated publication was revoked."]
-    pub fn is_publication_revoked(&self) -> bool {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_is_publication_revoked),
-                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
-            );
-            let result = aeron_image_is_publication_revoked(self.get_inner());
             #[cfg(feature = "log-c-bindings")]
             log::info!("  -> {:?}", result);
             result.into()
@@ -14836,22 +14638,6 @@ impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
         }
     }
     #[inline]
-    #[must_use]
-    pub fn is_closed(&self) -> bool {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_image_is_closed),
-                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
-            );
-            let result = aeron_image_is_closed(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            result.into()
-        }
-    }
-    #[inline]
     pub fn reject(&self, reason: &std::ffi::CStr) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
@@ -14872,6 +14658,222 @@ impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
             } else {
                 return Ok(result);
             }
+        }
+    }
+}
+impl AeronImage {}
+impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
+    #[inline]
+    #[doc = "Release an image that was retained by aeron_subscription_image_by_session_id or"]
+    #[doc = " aeron_subscription_image_at_index."]
+    #[doc = ""]
+    #[doc = " Unlike aeron_subscription_image_release, this function unconditionally decrements the reference"]
+    #[doc = " count and is safe to call after the image has become unavailable (i.e. after it has been removed"]
+    #[doc = " from the subscription's image list)."]
+    #[doc = ""]
+    #[doc = " \n# Return\n 0 for success and -1 for error."]
+    #[doc = "# Safety"]
+    #[doc = "This bypasses Rust ownership. Keep all retained pointers valid until native cleanup. Initializers require exclusive access and must not overwrite live native state or invalidate borrowed views. After raw removal or deletion, prevent all further access and Rust cleanup through every alias. Prefer the owning handle's constructor, close or cancel method."]
+    pub unsafe fn release(&self) -> Result<i32, AeronCError> {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_release),
+                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
+            );
+            let result = aeron_image_release(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            if result < 0 {
+                return Err(AeronCError::from_code(result));
+            } else {
+                return Ok(result);
+            }
+        }
+    }
+    #[inline]
+    #[doc = "Fill in a structure with the constants in use by a image."]
+    #[doc = ""]
+    #[doc = "# Parameters\n \n - `constants` structure to fill in with the constants"]
+    #[doc = " \n# Return\n 0 for success and -1 for error."]
+    #[doc = "# Safety"]
+    #[doc = "The output may contain borrowed native pointers. Do not use those pointers after the queried handle is dropped or changed. Prefer the lifetime-bound `get_constants`, `get_buffers` or `get_values` method."]
+    pub unsafe fn constants(
+        &self,
+        constants: &AeronImageConstants<impl ResourceStorage<aeron_image_constants_t>>,
+    ) -> Result<i32, AeronCError> {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_constants),
+                [
+                    concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string(),
+                    concat!("constants", ": ", stringify!(*mut aeron_image_constants_t)).to_string()
+                ]
+                .join(", ")
+            );
+            let result = aeron_image_constants(self.get_inner(), constants.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            if result < 0 {
+                return Err(AeronCError::from_code(result));
+            } else {
+                return Ok(result);
+            }
+        }
+    }
+    #[inline]
+    #[doc = "Fill in a structure with the constants in use by a image."]
+    #[doc = ""]
+    pub fn get_constants(&self) -> Result<AeronImageConstants<ScopedInline<'_, aeron_image_constants_t>>, AeronCError> {
+        let mut value = std::mem::MaybeUninit::uninit();
+        let code = unsafe { aeron_image_constants(self.get_inner(), value.as_mut_ptr()) };
+        if code < 0 {
+            return Err(AeronCError::from_code(code));
+        }
+        Ok(AeronImageConstants::from_resource(ScopedInline {
+            value: Inline::new(unsafe { value.assume_init() }),
+            _owner: std::marker::PhantomData,
+        }))
+    }
+    #[inline]
+    #[doc = "`get_constants()?.correlation_id()`. Call `get_constants()` once to read several fields"]
+    pub fn correlation_id(&self) -> Result<i64, AeronCError> {
+        Ok(self.get_constants()?.correlation_id())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.join_position()`. Call `get_constants()` once to read several fields"]
+    pub fn join_position(&self) -> Result<i64, AeronCError> {
+        Ok(self.get_constants()?.join_position())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.position_bits_to_shift()`. Call `get_constants()` once to read several fields"]
+    pub fn position_bits_to_shift(&self) -> Result<usize, AeronCError> {
+        Ok(self.get_constants()?.position_bits_to_shift())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.term_buffer_length()`. Call `get_constants()` once to read several fields"]
+    pub fn term_buffer_length(&self) -> Result<usize, AeronCError> {
+        Ok(self.get_constants()?.term_buffer_length())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.mtu_length()`. Call `get_constants()` once to read several fields"]
+    pub fn mtu_length(&self) -> Result<usize, AeronCError> {
+        Ok(self.get_constants()?.mtu_length())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.session_id()`. Call `get_constants()` once to read several fields"]
+    pub fn session_id(&self) -> Result<i32, AeronCError> {
+        Ok(self.get_constants()?.session_id())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.initial_term_id()`. Call `get_constants()` once to read several fields"]
+    pub fn initial_term_id(&self) -> Result<i32, AeronCError> {
+        Ok(self.get_constants()?.initial_term_id())
+    }
+    #[inline]
+    #[doc = "`get_constants()?.subscriber_position_id()`. Call `get_constants()` once to read several fields"]
+    pub fn subscriber_position_id(&self) -> Result<i32, AeronCError> {
+        Ok(self.get_constants()?.subscriber_position_id())
+    }
+    #[inline]
+    #[must_use]
+    #[doc = "Is the current consumed position at the end of the stream?"]
+    #[doc = ""]
+    #[doc = " \n# Return\n true if at the end of the stream or false if not."]
+    pub fn is_end_of_stream(&self) -> bool {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_is_end_of_stream),
+                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
+            );
+            let result = aeron_image_is_end_of_stream(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            result.into()
+        }
+    }
+    #[inline]
+    #[doc = "The position the stream reached when EOS was received from the publisher. The position will be"]
+    #[doc = " INT64_MAX until the stream ends and EOS is set."]
+    #[doc = ""]
+    #[doc = " \n# Return\n position the stream reached when EOS was received from the publisher. Or -1 for error."]
+    pub fn end_of_stream_position(&self) -> i64 {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_end_of_stream_position),
+                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
+            );
+            let result = aeron_image_end_of_stream_position(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            result.into()
+        }
+    }
+    #[inline]
+    #[doc = "Count of observed active transports within the image liveness timeout."]
+    #[doc = ""]
+    #[doc = " If the image is closed, then this is 0. This may also be 0 if no actual datagrams have arrived. IPC"]
+    #[doc = " Images also will be 0."]
+    #[doc = ""]
+    #[doc = " \n# Return\n count of active transports - 0 if Image is closed, no datagrams yet, or IPC. Or -1 for error."]
+    pub fn active_transport_count(&self) -> Result<i32, AeronCError> {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_active_transport_count),
+                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
+            );
+            let result = aeron_image_active_transport_count(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            if result < 0 {
+                return Err(AeronCError::from_code(result));
+            } else {
+                return Ok(result);
+            }
+        }
+    }
+    #[inline]
+    #[must_use]
+    #[doc = "Was the associated publication revoked?"]
+    #[doc = ""]
+    #[doc = " \n# Return\n true if the associated publication was revoked."]
+    pub fn is_publication_revoked(&self) -> bool {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_is_publication_revoked),
+                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
+            );
+            let result = aeron_image_is_publication_revoked(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            result.into()
+        }
+    }
+    #[inline]
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_image_is_closed),
+                [concat!("image", ": ", stringify!(*mut aeron_image_t)).to_string()].join(", ")
+            );
+            let result = aeron_image_is_closed(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            result.into()
         }
     }
     #[doc = r" Borrow this handle without cloning its owner."]
@@ -23536,9 +23538,7 @@ impl<S: ResourceStorage<aeron_subscription_t>> core::fmt::Debug for AeronSubscri
             .finish()
     }
 }
-impl AeronSubscription<LiveCResource<aeron_subscription_t>> {}
-impl AeronSubscription {}
-impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
+impl AeronSubscription<LiveCResource<aeron_subscription_t>> {
     #[inline]
     #[doc = "Poll the images under the subscription for available message fragments."]
     #[doc = " \n"]
@@ -23890,6 +23890,31 @@ impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
         }
     }
     #[inline]
+    #[doc = "Count of images associated to this subscription."]
+    #[doc = ""]
+    #[doc = " \n# Return\n count of count associated to this subscription or -1 for error."]
+    pub fn image_count(&self) -> Result<i32, AeronCError> {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_subscription_image_count),
+                [concat!("subscription", ": ", stringify!(*mut aeron_subscription_t)).to_string()].join(", ")
+            );
+            let result = aeron_subscription_image_count(self.get_inner());
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            if result < 0 {
+                return Err(AeronCError::from_code(result));
+            } else {
+                return Ok(result);
+            }
+        }
+    }
+}
+impl AeronSubscription {}
+impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
+    #[inline]
     #[doc = "Fill in a structure with the constants in use by a subscription."]
     #[doc = ""]
     #[doc = "# Parameters\n \n - `constants` structure to fill in with the constants"]
@@ -23941,28 +23966,6 @@ impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
     #[doc = "`get_constants()?.channel_status_indicator_id()`. Call `get_constants()` once to read several fields"]
     pub fn channel_status_indicator_id(&self) -> Result<i32, AeronCError> {
         Ok(self.get_constants()?.channel_status_indicator_id())
-    }
-    #[inline]
-    #[doc = "Count of images associated to this subscription."]
-    #[doc = ""]
-    #[doc = " \n# Return\n count of count associated to this subscription or -1 for error."]
-    pub fn image_count(&self) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_subscription_image_count),
-                [concat!("subscription", ": ", stringify!(*mut aeron_subscription_t)).to_string()].join(", ")
-            );
-            let result = aeron_subscription_image_count(self.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
     }
     #[inline]
     #[doc = "Retain the given image for access in the application."]
@@ -25850,9 +25853,10 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = ""]
     #[doc = " \n# Return\n 0 for success and -1 for error."]
     pub fn start(&self) -> Result<i32, AeronCError> {
-        let __owner = self.inner.as_owned().ok_or_else(|| {
-            AeronCError::with_message(-1, "manual conductor operations require an owning client handle")
-        })?;
+        let __owner = self
+            .inner
+            .as_owned()
+            .ok_or_else(|| AeronCError::with_message(-1, "starting requires the owning handle"))?;
         if __owner.started.load(std::sync::atomic::Ordering::Acquire) {
             return Ok(0);
         }
@@ -25909,7 +25913,7 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = ""]
     #[doc = "# Parameters\n \n - `work_count` to pass to idle strategy."]
     #[doc = "# Safety"]
-    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every `main_do_work`, `main_idle_strategy`, add, close and handler change runs conductor work on the calling thread: make them from one thread at a time, including blocking helpers and Archive calls. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state."]
+    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state."]
     pub unsafe fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
@@ -37459,4 +37463,3 @@ unsafe extern "C" fn aeron_agent_on_close_func_t_callback_for_once_closure_catch
         closure()
     })
 }
-

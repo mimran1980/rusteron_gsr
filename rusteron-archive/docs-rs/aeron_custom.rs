@@ -721,10 +721,11 @@ impl AeronSubscription {
     /// call, retain it here (or with [`Self::image_by_session_id`]) on your own subscription.
     ///
     /// # Safety
-    /// The subscription is `Send`, but the image and its clones stay on this thread. Poll
-    /// them only while the subscription is used on this thread too: never after it moves to
-    /// another thread, and never while another thread polls it. Aeron C does not synchronise
-    /// the image position, so such polls race and deliver fragments twice
+    /// The image shares the subscriber position with the subscription, and Aeron C reads and
+    /// writes it without synchronisation in `poll`, `position` and `reject`. The subscription
+    /// is `Send`, but the image and its clones are not: use them only while the subscription
+    /// is used on this thread too, never after it moves to another thread and never while
+    /// another thread polls it. Otherwise the threads race, which is undefined behaviour
     pub unsafe fn image_at_index(&self, index: usize) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_at_index(self.get_inner(), index) };
         self.wrap_retained_image(image)
@@ -766,6 +767,7 @@ impl AeronSubscription {
     /// Borrow-scoped iteration over the current images, with zero retain/release bookkeeping.
     /// The borrowed [`AeronImage`] is only valid inside the closure; call
     /// [`Self::image_at_index`] / [`Self::image_by_session_id`] for a handle that outlives it.
+    /// Like the polls, it needs the owning subscription: it moves the image list on.
     pub fn for_each_image<F: FnMut(&AeronImageRef)>(&self, mut f: F) {
         unsafe {
             aeron_subscription_for_each_image(
@@ -1320,9 +1322,13 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     ///
     /// # Safety
     /// The claim is empty, or holds a successful `try_claim` that is not yet committed or
-    /// aborted, on a publication whose client is still open: the claim keeps neither alive.
-    /// No slice or header from another clone of this claim is in use. [`AeronClaim`] from
-    /// `try_claim_owned` checks all of this at compile time
+    /// aborted, on a publication that is still open, as is its client: the claim keeps
+    /// neither alive. No slice or header from another clone of this claim is in use.
+    /// [`AeronClaim`] from `try_claim_owned` checks these at compile time.
+    ///
+    /// Neither form can check the media driver's publication unblock timeout
+    /// (`publication_unblock_timeout_ns`, 15 s by default): a claim held longer may be
+    /// rewritten as padding by the driver while it is still being written
     #[inline]
     pub unsafe fn data(&mut self) -> &mut [u8] {
         if (unsafe { self.get_inner_ref() }).data.is_null() {
@@ -1371,6 +1377,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
 /// The claim borrows the publication handle used to create it until it is
 /// committed, aborted, or dropped. Other aliases of that publication must not
 /// close the underlying C resource while the claim is live
+///
+/// Finish the claim well within the media driver's publication unblock timeout
+/// (`publication_unblock_timeout_ns`, 15 s by default). The driver then treats the
+/// claim as abandoned and rewrites its frame header as padding, racing any header
+/// write, such as [`Self::set_reserved_value`] or the commit, that comes later.
+/// The type system cannot check this deadline
 pub struct AeronClaim<'a> {
     // Only successful native claims become guards, so both pointers are non-null.
     // The native output struct remains separate from this owned Rust state.
@@ -1711,8 +1723,9 @@ impl<S: ResourceStorage<aeron_exclusive_publication_t>> AeronExclusivePublicatio
     }
 }
 
-impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
-    /// High-level connection state derived from the subscription handle.
+impl AeronSubscription {
+    /// High-level connection state derived from the subscription handle. Like
+    /// `is_connected`, it needs the owning handle.
     #[inline]
     pub fn status(&self) -> AeronStatus {
         if self.is_closed() {
@@ -1723,7 +1736,9 @@ impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
             AeronStatus::Disconnected
         }
     }
+}
 
+impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
     /// Accessor for the stream id (no direct C accessor exists for
     /// subscriptions; backed by [`Self::get_constants`]). For a hot loop, call
     /// [`Self::get_constants`] once and reuse the returned
@@ -2329,11 +2344,12 @@ macro_rules! owned_assembler {
                 &mut self.handler
             }
 
-            /// Poll and call the handler with complete messages.
+            /// Poll and call the handler with complete messages. Polling needs the owning
+            /// handle, as a borrowed one may be on the conductor thread.
             #[inline]
-            pub fn poll<S: ResourceStorage<$target_native>>(
+            pub fn poll(
                 &mut self,
-                source: &$target<S>,
+                source: &$target<LiveCResource<$target_native>>,
                 fragment_limit: usize,
             ) -> Result<i32, AeronCError> {
                 source.$poll(self, fragment_limit)
@@ -2519,8 +2535,8 @@ impl AeronFragmentClosureAssembler {
 
     /// Poll a subscription and call `handler` with complete messages
     #[inline]
-    pub fn poll<S: ResourceStorage<aeron_subscription_t>, F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>)>(
-        &mut self, subscription: &AeronSubscription<S>, handler: F, fragment_limit: usize,
+    pub fn poll<F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>)>(
+        &mut self, subscription: &AeronSubscription, handler: F, fragment_limit: usize,
     ) -> Result<i32, AeronCError> {
         subscription.poll(&mut self.with(handler), fragment_limit)
     }
@@ -2581,11 +2597,8 @@ impl AeronControlledFragmentClosureAssembler {
 
     /// Poll a subscription and call `handler` with complete messages
     #[inline]
-    pub fn poll<
-        S: ResourceStorage<aeron_subscription_t>,
-        F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>) -> aeron_controlled_fragment_handler_action_t,
-    >(
-        &mut self, subscription: &AeronSubscription<S>, handler: F, fragment_limit: usize,
+    pub fn poll<F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>) -> aeron_controlled_fragment_handler_action_t>(
+        &mut self, subscription: &AeronSubscription, handler: F, fragment_limit: usize,
     ) -> Result<i32, AeronCError> {
         subscription.controlled_poll(&mut self.with(handler), fragment_limit)
     }
@@ -3099,11 +3112,13 @@ impl AeronArchiveReplayMerge {
     /// `archive.clone()` only if you need the archive afterwards, and leave it unused until
     /// the merge is dropped
     ///
+    /// Do not poll the subscription from inside a merge poll: that delivers fragments twice
+    ///
     /// # Safety
-    /// The merge keeps `subscription` open and polls its image on this thread. Until the
-    /// merge drops, keep the subscription on this thread, and do not poll it from inside a
-    /// merge poll: the subscription is `Send`, and Aeron C does not synchronise the image
-    /// position, so a poll on another thread, or a nested one, delivers fragments twice
+    /// The merge keeps `subscription` open and polls its images on this thread. Until the
+    /// merge drops, use the subscription only on this thread too: it is `Send`, and Aeron C
+    /// reads and writes the image position without synchronisation, so a poll on another
+    /// thread races the merge, which is undefined behaviour
     pub unsafe fn new(
         subscription: &AeronSubscription,
         archive: AeronArchive,

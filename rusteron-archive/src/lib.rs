@@ -2671,9 +2671,28 @@ mod tests {
         replay_deadline.store(i64::MAX, Ordering::SeqCst);
         let mut received = Vec::new();
         let deadline = Instant::now() + valgrind_timeout(10);
+        // A borrowed subscription cannot poll, so poll the native one directly
+        unsafe extern "C-unwind" fn collect(
+            clientd: *mut std::os::raw::c_void,
+            buffer: *const u8,
+            length: usize,
+            _header: *mut aeron_header_t,
+        ) {
+            // SAFETY: clientd is the `received` vector, and C passes a valid fragment
+            unsafe { (*clientd.cast::<Vec<Vec<u8>>>()).push(std::slice::from_raw_parts(buffer, length).to_vec()) };
+        }
         while received.len() < expected.len() {
             invoker_archive.do_work()?;
-            subscription.0.poll_fn(|buffer, _| received.push(buffer.to_vec()), 10)?;
+            // SAFETY: this thread alone polls the replay subscription, which stays open here
+            let polled = unsafe {
+                aeron_subscription_poll(
+                    subscription.0.get_inner(),
+                    Some(collect),
+                    (&mut received as *mut Vec<Vec<u8>>).cast(),
+                    10,
+                )
+            };
+            assert!(polled >= 0, "replay subscription poll failed");
             assert!(Instant::now() < deadline, "invoker replay did not deliver all messages");
             sleep(Duration::from_millis(1));
         }

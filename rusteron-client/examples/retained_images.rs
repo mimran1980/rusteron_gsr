@@ -31,8 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!(">> image available: session {}", constants.session_id());
         }
     });
+    // callbacks run on the conductor thread: a borrowed image offers constants and status, not polls
     let on_unavailable = SharedHandler::new_shared(|_sub: &AeronSubscriptionRef, image: &AeronImageRef| {
-        println!("<< image unavailable at position {}", image.position());
+        println!("<< image unavailable, end of stream: {}", image.is_end_of_stream());
     });
     let subscription = aeron
         .async_add_subscription(AERON_IPC_STREAM, STREAM_ID, Some(&on_available), Some(&on_unavailable))?
@@ -55,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("retained the image of session {}", publication.session_id());
 
     // borrowed for the closure only: no retain or release
-    subscription.for_each_image(|img| println!("for_each_image: image at position {}", img.position()));
+    subscription.for_each_image(|img| println!("for_each_image: image closed: {}", img.is_closed()));
 
     for i in 0..MESSAGES {
         let message = format!("message {i}");

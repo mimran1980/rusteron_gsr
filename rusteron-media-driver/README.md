@@ -80,7 +80,7 @@ and joins the driver on drop.
 
 </details>
 
-Call `start` once. `start(true)` leaves the main agent to the calling thread, which
+Call `start` once: a second call returns an error. `start(true)` leaves the main agent to the calling thread, which
 then calls `main_do_work` (`unsafe`: Aeron C does not check this). INVOKER mode requires
 it. `start(false)` runs every agent on native threads. See [driver extensions](../docs/driver-extensions.md#rules).
 
