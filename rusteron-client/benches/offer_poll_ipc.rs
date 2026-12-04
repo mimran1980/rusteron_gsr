@@ -88,9 +88,8 @@ fn offer_poll(c: &mut Criterion) {
         .unwrap();
     let deadline = Instant::now() + timeout;
     let image = loop {
-        // SAFETY: the image and its subscription stay on this thread
         if publication.is_connected()
-            && let Some(image) = unsafe { subscription.image_at_index(0) }
+            && let Some(image) = subscription.image_at_index(0)
         {
             break image;
         }
@@ -163,7 +162,8 @@ fn offer_poll(c: &mut Criterion) {
     g.finish();
     black_box(received);
 
-    drop((image, subscription, publication, aeron, ctx));
+    drop(image);
+    drop((subscription, publication, aeron, ctx));
     stop.store(true, Ordering::SeqCst);
     let _ = handle.join();
 }

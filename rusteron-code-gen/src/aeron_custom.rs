@@ -704,7 +704,12 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
 impl AeronSubscription {
     /// A retained image handle for `index`, or `None` when no such image exists.
     ///
-    /// The returned [`AeronImage`] releases the image when it drops. Until then the image
+    /// The image shares the subscriber position with the subscription, and Aeron C reads and
+    /// writes it without synchronisation in `poll`, `position` and `reject`. So the image
+    /// borrows the subscription, which cannot move to another thread meanwhile, and derefs to
+    /// [`AeronImageRef`]. [`Tied::into_inner`] gives the owning [`AeronImage`], unchecked.
+    ///
+    /// The image releases the native image when it drops. Until then the image
     /// stays valid even once it becomes unavailable: [`AeronImage::is_closed`] turns true,
     /// polling reads nothing more, and its log buffer stays mapped. The image keeps the
     /// native subscription open, so [`Self::close`] waits for the image to drop
@@ -719,28 +724,23 @@ impl AeronSubscription {
     /// keep an image passed to an image callback, whose arguments are valid only during the
     /// call, retain it here (or with [`Self::image_by_session_id`]) on your own subscription.
     ///
-    /// # Safety
-    /// The image shares the subscriber position with the subscription, and Aeron C reads and
-    /// writes it without synchronisation in `poll`, `position` and `reject`. The subscription
-    /// is `Send`, but the image and its clones are not: use them only while the subscription
-    /// is used on this thread too, never after it moves to another thread and never while
-    /// another thread polls it. Otherwise the threads race, which is undefined behaviour
-    pub unsafe fn image_at_index(&self, index: usize) -> Option<AeronImage> {
+    /// The owning image from [`Tied::into_inner`] and its clones are not `Send`: use them
+    /// only while the subscription is used on this thread too, never after it moves to
+    /// another thread and never while another thread polls it. Otherwise the threads race,
+    /// which is undefined behaviour
+    pub fn image_at_index(&self, index: usize) -> Option<Tied<'_, AeronImage, Self>> {
         let image = unsafe { aeron_subscription_image_at_index(self.get_inner(), index) };
         self.wrap_retained_image(image)
     }
 
     /// A retained image handle for `session_id`, or `None` when no such image exists.
-    /// Same automatic-release semantics as [`Self::image_at_index`].
-    ///
-    /// # Safety
-    /// As for [`Self::image_at_index`]
-    pub unsafe fn image_by_session_id(&self, session_id: i32) -> Option<AeronImage> {
+    /// Same borrow and automatic-release semantics as [`Self::image_at_index`].
+    pub fn image_by_session_id(&self, session_id: i32) -> Option<Tied<'_, AeronImage, Self>> {
         let image = unsafe { aeron_subscription_image_by_session_id(self.get_inner(), session_id) };
         self.wrap_retained_image(image)
     }
 
-    fn wrap_retained_image(&self, image: *mut aeron_image_t) -> Option<AeronImage> {
+    fn wrap_retained_image(&self, image: *mut aeron_image_t) -> Option<Tied<'_, AeronImage, Self>> {
         if image.is_null() {
             return None;
         }
@@ -758,15 +758,17 @@ impl AeronSubscription {
             false,
         )
         .ok()?;
-        Some(AeronImage {
+        let image = AeronImage {
             inner: CResource::new(ResourceRef::new(resource)).into(),
-        })
+        };
+        // SAFETY: a retained image stays at its address until its last owner releases it
+        Some(unsafe { Tied::new(image, self) })
     }
 
     /// Borrow-scoped iteration over the current images, with zero retain/release bookkeeping.
     /// The borrowed [`AeronImage`] is only valid inside the closure; call
     /// [`Self::image_at_index`] / [`Self::image_by_session_id`] for a handle that outlives it.
-    /// Like the polls, it needs the owning subscription: it moves the image list on.
+    /// Like the polls, it must not run on the conductor thread: it moves the image list on.
     pub fn for_each_image<F: FnMut(&AeronImageRef)>(&self, mut f: F) {
         unsafe {
             aeron_subscription_for_each_image(
@@ -1059,9 +1061,16 @@ impl AeronCountersReader {
 }
 
 impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
-    /// Atomic access to a counter value. The reader keeps its backing mapping alive.
+    /// Atomic access to a counter value. The reader keeps its backing mapping alive. To read a
+    /// value, [`Self::get_counter_value`] is safe.
+    ///
+    /// # Safety
+    /// Only load from it, or store to a counter this code owns and nothing else writes. Other
+    /// counters belong to their owners: Aeron C reads an image's subscriber position, for
+    /// example, with a plain load on the polling thread and indexes its term buffers with it,
+    /// so a store races that read and a bad value reads outside the buffers.
     #[inline]
-    pub fn addr_atomic(&self, counter_id: i32) -> &std::sync::atomic::AtomicI64 {
+    pub unsafe fn addr_atomic(&self, counter_id: i32) -> &std::sync::atomic::AtomicI64 {
         assert!(
             counter_id >= 0 && counter_id <= self.max_counter_id(),
             "invalid counter id"
@@ -1722,9 +1731,9 @@ impl<S: ResourceStorage<aeron_exclusive_publication_t>> AeronExclusivePublicatio
     }
 }
 
-impl AeronSubscription {
+impl<S: OwnerThread<aeron_subscription_t>> AeronSubscription<S> {
     /// High-level connection state derived from the subscription handle. Like
-    /// `is_connected`, it needs the owning handle.
+    /// `is_connected`, it must not run on the conductor thread.
     #[inline]
     pub fn status(&self) -> AeronStatus {
         if self.is_closed() {
@@ -2343,12 +2352,12 @@ macro_rules! owned_assembler {
                 &mut self.handler
             }
 
-            /// Poll and call the handler with complete messages. Polling needs the owning
-            /// handle, as a borrowed one may be on the conductor thread.
+            /// Poll and call the handler with complete messages. A handle lent to a callback
+            /// on the conductor thread cannot poll.
             #[inline]
-            pub fn poll(
+            pub fn poll<S: OwnerThread<$target_native>>(
                 &mut self,
-                source: &$target<LiveCResource<$target_native>>,
+                source: &$target<S>,
                 fragment_limit: usize,
             ) -> Result<i32, AeronCError> {
                 source.$poll(self, fragment_limit)
@@ -2534,8 +2543,8 @@ impl AeronFragmentClosureAssembler {
 
     /// Poll a subscription and call `handler` with complete messages
     #[inline]
-    pub fn poll<F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>)>(
-        &mut self, subscription: &AeronSubscription, handler: F, fragment_limit: usize,
+    pub fn poll<S: OwnerThread<aeron_subscription_t>, F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>)>(
+        &mut self, subscription: &AeronSubscription<S>, handler: F, fragment_limit: usize,
     ) -> Result<i32, AeronCError> {
         subscription.poll(&mut self.with(handler), fragment_limit)
     }
@@ -2596,8 +2605,11 @@ impl AeronControlledFragmentClosureAssembler {
 
     /// Poll a subscription and call `handler` with complete messages
     #[inline]
-    pub fn poll<F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>) -> aeron_controlled_fragment_handler_action_t>(
-        &mut self, subscription: &AeronSubscription, handler: F, fragment_limit: usize,
+    pub fn poll<
+        S: OwnerThread<aeron_subscription_t>,
+        F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>) -> aeron_controlled_fragment_handler_action_t,
+    >(
+        &mut self, subscription: &AeronSubscription<S>, handler: F, fragment_limit: usize,
     ) -> Result<i32, AeronCError> {
         subscription.controlled_poll(&mut self.with(handler), fragment_limit)
     }

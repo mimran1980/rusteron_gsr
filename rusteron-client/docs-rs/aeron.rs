@@ -136,6 +136,7 @@ impl AeronAgentRunner<CResource<aeron_agent_runner_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_agent_runner_t>> AeronAgentRunner<S> {}
 impl AeronAgentRunner {}
 impl<S: ResourceStorage<aeron_agent_runner_t>> AeronAgentRunner<S> {
     #[inline]
@@ -909,6 +910,94 @@ impl<T: NativeResource> ResourceStorage<T> for Borrowed<T> {
 impl<T: NativeResource> std::fmt::Debug for Borrowed<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("Borrowed").field(&self.0).finish()
+    }
+}
+#[doc = " A native object that C lends to a callback on the client conductor thread, such as the"]
+#[doc = " subscription and image of an image callback, while its owning handle may be in use on"]
+#[doc = " another thread. A handle with this storage has only the methods that are safe there, and it"]
+#[doc = " cannot leave the call or value that lent it"]
+pub struct Lent<'a, T: NativeResource>(std::ptr::NonNull<T>, std::marker::PhantomData<&'a T>);
+impl<T: NativeResource> Lent<'_, T> {
+    #[doc = " Panics if `ptr` is null"]
+    #[doc = ""]
+    #[doc = " # Safety"]
+    #[doc = " `ptr` points to a live native object for as long as this borrow is used"]
+    #[allow(dead_code)]
+    #[inline]
+    pub(crate) unsafe fn new(ptr: *mut T) -> Self {
+        Self(
+            std::ptr::NonNull::new(ptr).expect("native getter returned null"),
+            std::marker::PhantomData,
+        )
+    }
+}
+impl<T: NativeResource> resource_sealed::Storage for Lent<'_, T> {}
+impl<T: NativeResource> ResourceStorage<T> for Lent<'_, T> {
+    #[inline(always)]
+    fn get(&self) -> *mut T {
+        self.0.as_ptr()
+    }
+}
+impl<T: NativeResource> std::fmt::Debug for Lent<'_, T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Lent").field(&self.0).finish()
+    }
+}
+#[doc = " Storage of a handle used on its owner's thread: every storage except [`Lent`]. Methods"]
+#[doc = " that must not run on the client conductor thread, such as a subscription's polls, need it"]
+pub trait OwnerThread<T: NativeResource>: ResourceStorage<T> {}
+impl<T: NativeResource> OwnerThread<T> for CResource<T> {}
+impl<T: NativeResource> OwnerThread<T> for LiveCResource<T> {}
+impl<T: NativeResource> OwnerThread<T> for Inline<T> {}
+impl<T: NativeResource> OwnerThread<T> for ScopedInline<'_, T> {}
+impl<T: NativeResource> OwnerThread<T> for Borrowed<T> {}
+#[doc = " An owning handle that must not outlive a borrow of `P`, such as an image retained from a"]
+#[doc = " subscription, which must meanwhile stay on this thread. It derefs to the borrowed form,"]
+#[doc = " which has no `Clone`, so the owner cannot leave the borrow"]
+pub struct Tied<'a, T: ResourceHandle, P> {
+    view: T::Borrowed,
+    owner: T,
+    _parent: std::marker::PhantomData<&'a P>,
+}
+#[allow(private_bounds)]
+impl<'a, T: ResourceHandleExt, P> Tied<'a, T, P> {
+    #[doc = " # Safety"]
+    #[doc = " `owner` keeps its native object at a fixed address until it drops"]
+    #[allow(dead_code)]
+    #[inline]
+    pub(crate) unsafe fn new(owner: T, _parent: &'a P) -> Self {
+        let view = T::from_borrowed(unsafe { Borrowed::new(owner.resource().get()) });
+        Self {
+            view,
+            owner,
+            _parent: std::marker::PhantomData,
+        }
+    }
+}
+impl<T: ResourceHandle, P> Tied<'_, T, P> {
+    #[doc = " The owning handle, free of the borrow"]
+    #[doc = ""]
+    #[doc = " # Safety"]
+    #[doc = " The reason for the borrow still holds: see the method that returned this, such as"]
+    #[doc = " `AeronSubscription::image_at_index`."]
+    #[inline]
+    pub unsafe fn into_inner(self) -> T {
+        self.owner
+    }
+}
+impl<T: ResourceHandle, P> std::ops::Deref for Tied<'_, T, P> {
+    type Target = T::Borrowed;
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.view
+    }
+}
+impl<T: ResourceHandle, P> std::fmt::Debug for Tied<'_, T, P>
+where
+    T::Borrowed: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        self.view.fmt(f)
     }
 }
 #[doc = " Storage allowed for audited shared wrappers. Retained dependencies and cleanup"]
@@ -2965,6 +3054,7 @@ impl AeronArchiveRecordingPositionKeyLayout<CResource<aeron_archive_recording_po
         }
     }
 }
+impl<S: OwnerThread<aeron_archive_recording_position_key_layout_t>> AeronArchiveRecordingPositionKeyLayout<S> {}
 impl AeronArchiveRecordingPositionKeyLayout {}
 impl<S: ResourceStorage<aeron_archive_recording_position_key_layout_t>> AeronArchiveRecordingPositionKeyLayout<S> {
     #[inline]
@@ -3193,6 +3283,7 @@ impl AeronAsyncAddCounter<CResource<aeron_async_add_counter_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_async_add_counter_t>> AeronAsyncAddCounter<S> {}
 impl AeronAsyncAddCounter {}
 impl<S: ResourceStorage<aeron_async_add_counter_t>> AeronAsyncAddCounter<S> {
     #[inline]
@@ -3613,6 +3704,7 @@ impl AeronAsyncAddExclusivePublication<CResource<aeron_async_add_exclusive_publi
         }
     }
 }
+impl<S: OwnerThread<aeron_async_add_exclusive_publication_t>> AeronAsyncAddExclusivePublication<S> {}
 impl AeronAsyncAddExclusivePublication {}
 impl<S: ResourceStorage<aeron_async_add_exclusive_publication_t>> AeronAsyncAddExclusivePublication<S> {
     #[inline]
@@ -4031,6 +4123,7 @@ impl AeronAsyncAddPublication<CResource<aeron_async_add_publication_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_async_add_publication_t>> AeronAsyncAddPublication<S> {}
 impl AeronAsyncAddPublication {}
 impl<S: ResourceStorage<aeron_async_add_publication_t>> AeronAsyncAddPublication<S> {
     #[inline]
@@ -4435,6 +4528,7 @@ impl AeronAsyncAddSubscription<CResource<aeron_async_add_subscription_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_async_add_subscription_t>> AeronAsyncAddSubscription<S> {}
 impl AeronAsyncAddSubscription {}
 impl<S: ResourceStorage<aeron_async_add_subscription_t>> AeronAsyncAddSubscription<S> {
     #[inline]
@@ -4924,6 +5018,7 @@ impl AeronAsyncDestinationById<CResource<aeron_async_destination_by_id_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_async_destination_by_id_t>> AeronAsyncDestinationById<S> {}
 impl AeronAsyncDestinationById {}
 impl<S: ResourceStorage<aeron_async_destination_by_id_t>> AeronAsyncDestinationById<S> {
     #[inline(always)]
@@ -5408,6 +5503,7 @@ impl AeronAsyncDestination<CResource<aeron_async_destination_t>> {
         Ok(result)
     }
 }
+impl<S: OwnerThread<aeron_async_destination_t>> AeronAsyncDestination<S> {}
 impl AeronAsyncDestination {}
 impl<S: ResourceStorage<aeron_async_destination_t>> AeronAsyncDestination<S> {
     #[inline]
@@ -5672,6 +5768,7 @@ impl AeronAsyncGetNextAvailableSessionId<CResource<aeron_async_get_next_availabl
         }
     }
 }
+impl<S: OwnerThread<aeron_async_get_next_available_session_id_t>> AeronAsyncGetNextAvailableSessionId<S> {}
 impl AeronAsyncGetNextAvailableSessionId {}
 impl<S: ResourceStorage<aeron_async_get_next_available_session_id_t>> AeronAsyncGetNextAvailableSessionId<S> {
     #[inline]
@@ -5883,6 +5980,7 @@ impl AeronBufferClaim<CResource<aeron_buffer_claim_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_buffer_claim_t>> AeronBufferClaim<S> {}
 impl AeronBufferClaim {}
 impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     #[inline]
@@ -6147,6 +6245,7 @@ impl AeronClientRegisteringResource<CResource<aeron_client_registering_resource_
         }
     }
 }
+impl<S: OwnerThread<aeron_client_registering_resource_t>> AeronClientRegisteringResource<S> {}
 impl AeronClientRegisteringResource {}
 impl<S: ResourceStorage<aeron_client_registering_resource_t>> AeronClientRegisteringResource<S> {
     #[inline(always)]
@@ -6357,6 +6456,7 @@ impl AeronCncConstants<CResource<aeron_cnc_constants_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_cnc_constants_t>> AeronCncConstants<S> {}
 impl AeronCncConstants {}
 impl<S: ResourceStorage<aeron_cnc_constants_t>> AeronCncConstants<S> {
     #[inline]
@@ -6651,6 +6751,7 @@ impl AeronCncMetadata<CResource<aeron_cnc_metadata_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_cnc_metadata_t>> AeronCncMetadata<S> {}
 impl AeronCncMetadata {}
 impl<S: ResourceStorage<aeron_cnc_metadata_t>> AeronCncMetadata<S> {
     #[inline]
@@ -6910,6 +7011,7 @@ impl AeronCnc<CResource<aeron_cnc_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_cnc_t>> AeronCnc<S> {}
 impl AeronCnc {
     #[inline]
     pub fn resolve_filename(directory: &std::ffi::CStr, filename_buffer: &mut [u8]) -> Result<i32, AeronCError> {
@@ -7459,6 +7561,7 @@ impl AeronContext<CResource<aeron_context_t>> {
         Ok(result)
     }
 }
+impl<S: OwnerThread<aeron_context_t>> AeronContext<S> {}
 impl AeronContext {
     #[inline]
     #[doc = "Request the media driver terminates operation and closes all resources."]
@@ -9045,6 +9148,7 @@ impl AeronCounterConstants<CResource<aeron_counter_constants_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_counter_constants_t>> AeronCounterConstants<S> {}
 impl AeronCounterConstants {}
 impl<S: ResourceStorage<aeron_counter_constants_t>> AeronCounterConstants<S> {
     #[inline]
@@ -9298,6 +9402,7 @@ impl AeronCounterMetadataDescriptor<CResource<aeron_counter_metadata_descriptor_
         }
     }
 }
+impl<S: OwnerThread<aeron_counter_metadata_descriptor_t>> AeronCounterMetadataDescriptor<S> {}
 impl AeronCounterMetadataDescriptor {}
 impl<S: ResourceStorage<aeron_counter_metadata_descriptor_t>> AeronCounterMetadataDescriptor<S> {
     #[inline]
@@ -9500,6 +9605,7 @@ impl<S: ResourceStorage<aeron_counter_t>> core::fmt::Debug for AeronCounter<S> {
     }
 }
 impl AeronCounter<LiveCResource<aeron_counter_t>> {}
+impl<S: OwnerThread<aeron_counter_t>> AeronCounter<S> {}
 impl AeronCounter {}
 impl<S: ResourceStorage<aeron_counter_t>> AeronCounter<S> {
     #[inline]
@@ -9829,6 +9935,7 @@ impl AeronCounterValueDescriptor<CResource<aeron_counter_value_descriptor_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_counter_value_descriptor_t>> AeronCounterValueDescriptor<S> {}
 impl AeronCounterValueDescriptor {}
 impl<S: ResourceStorage<aeron_counter_value_descriptor_t>> AeronCounterValueDescriptor<S> {
     #[inline]
@@ -10093,6 +10200,7 @@ impl AeronCountersReaderBuffers<CResource<aeron_counters_reader_buffers_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_counters_reader_buffers_t>> AeronCountersReaderBuffers<S> {}
 impl AeronCountersReaderBuffers {}
 impl<S: ResourceStorage<aeron_counters_reader_buffers_t>> AeronCountersReaderBuffers<S> {
     #[inline]
@@ -10297,6 +10405,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> core::fmt::Debug for AeronCoun
     }
 }
 impl AeronCountersReader<LiveCResource<aeron_counters_reader_t>> {}
+impl<S: OwnerThread<aeron_counters_reader_t>> AeronCountersReader<S> {}
 impl AeronCountersReader {}
 impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     #[inline]
@@ -10952,6 +11061,7 @@ impl AeronDataHeaderAsLongs<CResource<aeron_data_header_as_longs_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_data_header_as_longs_t>> AeronDataHeaderAsLongs<S> {}
 impl AeronDataHeaderAsLongs {}
 impl<S: ResourceStorage<aeron_data_header_as_longs_t>> AeronDataHeaderAsLongs<S> {
     #[inline]
@@ -11199,6 +11309,7 @@ impl AeronDataHeader<CResource<aeron_data_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_data_header_t>> AeronDataHeader<S> {}
 impl AeronDataHeader {}
 impl<S: ResourceStorage<aeron_data_header_t>> AeronDataHeader<S> {
     #[inline]
@@ -11464,6 +11575,7 @@ impl AeronErrorHeader<CResource<aeron_error_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_error_header_t>> AeronErrorHeader<S> {}
 impl AeronErrorHeader {}
 impl<S: ResourceStorage<aeron_error_header_t>> AeronErrorHeader<S> {
     #[inline]
@@ -11661,6 +11773,7 @@ impl<S: ResourceStorage<aeron_exclusive_publication_t>> core::fmt::Debug for Aer
     }
 }
 impl AeronExclusivePublication<LiveCResource<aeron_exclusive_publication_t>> {}
+impl<S: OwnerThread<aeron_exclusive_publication_t>> AeronExclusivePublication<S> {}
 impl AeronExclusivePublication {}
 impl<S: ResourceStorage<aeron_exclusive_publication_t>> AeronExclusivePublication<S> {
     #[inline]
@@ -12453,6 +12566,7 @@ impl AeronFrameHeader<CResource<aeron_frame_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_frame_header_t>> AeronFrameHeader<S> {}
 impl AeronFrameHeader {}
 impl<S: ResourceStorage<aeron_frame_header_t>> AeronFrameHeader<S> {
     #[inline]
@@ -12665,6 +12779,7 @@ impl AeronHeader<CResource<aeron_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_header_t>> AeronHeader<S> {}
 impl AeronHeader {}
 impl<S: ResourceStorage<aeron_header_t>> AeronHeader<S> {
     #[inline]
@@ -12983,6 +13098,7 @@ impl AeronHeaderValuesFrame<CResource<aeron_header_values_frame_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_header_values_frame_t>> AeronHeaderValuesFrame<S> {}
 impl AeronHeaderValuesFrame {}
 impl<S: ResourceStorage<aeron_header_values_frame_t>> AeronHeaderValuesFrame<S> {
     #[inline]
@@ -13259,6 +13375,7 @@ impl AeronHeaderValues<CResource<aeron_header_values_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_header_values_t>> AeronHeaderValues<S> {}
 impl AeronHeaderValues {}
 impl<S: ResourceStorage<aeron_header_values_t>> AeronHeaderValues<S> {
     #[inline]
@@ -13475,6 +13592,7 @@ impl AeronIdleStrategy<CResource<aeron_idle_strategy_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_idle_strategy_t>> AeronIdleStrategy<S> {}
 impl AeronIdleStrategy {
     #[inline]
     #[doc = "# Safety"]
@@ -13800,19 +13918,13 @@ impl AeronImageConstants<CResource<aeron_image_constants_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_image_constants_t>> AeronImageConstants<S> {}
 impl AeronImageConstants {}
 impl<S: ResourceStorage<aeron_image_constants_t>> AeronImageConstants<S> {
     #[inline]
     #[must_use]
-    #[track_caller]
-    pub fn subscription(&self) -> Ref<'_, AeronSubscription> {
-        Ref::new(unsafe {
-            AeronSubscription::from_ptr(
-                std::ptr::NonNull::new(unsafe { self.get_inner_ref() }.subscription as *mut _)
-                    .expect("native getter returned null")
-                    .as_ptr(),
-            )
-        })
+    pub fn subscription(&self) -> AeronSubscription<Lent<'_, aeron_subscription_t>> {
+        AeronSubscription::from_resource(unsafe { Lent::new(self.get_inner_ref().subscription) })
     }
     #[inline]
     #[must_use]
@@ -13895,14 +14007,6 @@ impl<S: ResourceStorage<aeron_image_constants_t>> AeronImageConstants<S> {
     #[doc = r" is alive. Shared wrappers also require coordination with other threads."]
     pub unsafe fn get_inner_ref(&self) -> &aeron_image_constants_t {
         unsafe { self.inner.get().as_ref() }.expect("native resource was released")
-    }
-}
-impl<'a, S: ResourceStorage<aeron_image_constants_t>> Ref<'a, AeronImageConstants<S>> {
-    #[inline]
-    #[must_use]
-    #[track_caller]
-    pub fn subscription(&self) -> Ref<'a, AeronSubscription> {
-        Ref::new(self.value.subscription().value)
     }
 }
 impl AeronImageConstants {
@@ -13989,6 +14093,9 @@ pub struct AeronImage<S: ResourceStorage<aeron_image_t> = LiveCResource<aeron_im
 }
 #[doc = r" Non-owning form used in callbacks and lifetime-bound getters."]
 pub type AeronImageRef = AeronImage<Borrowed<aeron_image_t>>;
+#[doc = r" Form lent to callbacks that run on the client conductor thread, and to values"]
+#[doc = r" read from it. It has only the methods that are safe there."]
+pub type AeronImageLent<'a> = AeronImage<Lent<'a, aeron_image_t>>;
 impl<S: ResourceStorage<aeron_image_t>> resource_sealed::Handle for AeronImage<S> {}
 impl<S: ResourceStorage<aeron_image_t>> ResourceHandle for AeronImage<S> {
     type Native = aeron_image_t;
@@ -14026,7 +14133,8 @@ impl<S: ResourceStorage<aeron_image_t>> core::fmt::Debug for AeronImage<S> {
             .finish()
     }
 }
-impl AeronImage<LiveCResource<aeron_image_t>> {
+impl AeronImage<LiveCResource<aeron_image_t>> {}
+impl<S: OwnerThread<aeron_image_t>> AeronImage<S> {
     #[inline]
     #[doc = "The position this image has been consumed to by the subscriber."]
     #[doc = ""]
@@ -15036,6 +15144,7 @@ impl AeronIovec<CResource<aeron_iovec_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_iovec_t>> AeronIovec<S> {}
 impl AeronIovec {}
 impl<S: ResourceStorage<aeron_iovec_t>> AeronIovec<S> {
     #[inline]
@@ -15288,6 +15397,7 @@ impl AeronIpcChannelParams<CResource<aeron_ipc_channel_params_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_ipc_channel_params_t>> AeronIpcChannelParams<S> {}
 impl AeronIpcChannelParams {}
 impl<S: ResourceStorage<aeron_ipc_channel_params_t>> AeronIpcChannelParams<S> {
     #[inline]
@@ -15533,6 +15643,7 @@ impl AeronLogBuffer<CResource<aeron_log_buffer_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_log_buffer_t>> AeronLogBuffer<S> {}
 impl AeronLogBuffer {}
 impl<S: ResourceStorage<aeron_log_buffer_t>> AeronLogBuffer<S> {
     #[doc = r" Borrow this handle without cloning its owner."]
@@ -15824,6 +15935,7 @@ impl AeronLogbufferMetadata<CResource<aeron_logbuffer_metadata_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_logbuffer_metadata_t>> AeronLogbufferMetadata<S> {}
 impl AeronLogbufferMetadata {}
 impl<S: ResourceStorage<aeron_logbuffer_metadata_t>> AeronLogbufferMetadata<S> {
     #[inline]
@@ -16268,6 +16380,7 @@ impl AeronLossReporterEntry<CResource<aeron_loss_reporter_entry_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_loss_reporter_entry_t>> AeronLossReporterEntry<S> {}
 impl AeronLossReporterEntry {}
 impl<S: ResourceStorage<aeron_loss_reporter_entry_t>> AeronLossReporterEntry<S> {
     #[inline]
@@ -16532,6 +16645,7 @@ impl AeronLossReporter<CResource<aeron_loss_reporter_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_loss_reporter_t>> AeronLossReporter<S> {}
 impl AeronLossReporter {
     #[inline]
     pub fn resolve_filename(directory: &std::ffi::CStr, filename_buffer: &mut [u8]) -> Result<i32, AeronCError> {
@@ -16987,6 +17101,7 @@ impl AeronMappedBuffer<CResource<aeron_mapped_buffer_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_mapped_buffer_t>> AeronMappedBuffer<S> {}
 impl AeronMappedBuffer {}
 impl<S: ResourceStorage<aeron_mapped_buffer_t>> AeronMappedBuffer<S> {
     #[inline]
@@ -17228,6 +17343,7 @@ impl AeronMappedFile<CResource<aeron_mapped_file_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_mapped_file_t>> AeronMappedFile<S> {}
 impl AeronMappedFile {}
 impl<S: ResourceStorage<aeron_mapped_file_t>> AeronMappedFile<S> {
     #[inline]
@@ -17568,6 +17684,7 @@ impl AeronMappedRawLog<CResource<aeron_mapped_raw_log_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_mapped_raw_log_t>> AeronMappedRawLog<S> {}
 impl AeronMappedRawLog {}
 impl<S: ResourceStorage<aeron_mapped_raw_log_t>> AeronMappedRawLog<S> {
     #[inline]
@@ -17904,6 +18021,7 @@ impl AeronNakHeader<CResource<aeron_nak_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_nak_header_t>> AeronNakHeader<S> {}
 impl AeronNakHeader {}
 impl<S: ResourceStorage<aeron_nak_header_t>> AeronNakHeader<S> {
     #[inline]
@@ -18173,6 +18291,7 @@ impl AeronAvailableCounterPair<CResource<aeron_on_available_counter_pair_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_on_available_counter_pair_t>> AeronAvailableCounterPair<S> {}
 impl AeronAvailableCounterPair {}
 impl<S: ResourceStorage<aeron_on_available_counter_pair_t>> AeronAvailableCounterPair<S> {
     #[inline]
@@ -18425,6 +18544,7 @@ impl AeronCloseClientPair<CResource<aeron_on_close_client_pair_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_on_close_client_pair_t>> AeronCloseClientPair<S> {}
 impl AeronCloseClientPair {}
 impl<S: ResourceStorage<aeron_on_close_client_pair_t>> AeronCloseClientPair<S> {
     #[inline]
@@ -18683,6 +18803,7 @@ impl AeronUnavailableCounterPair<CResource<aeron_on_unavailable_counter_pair_t>>
         }
     }
 }
+impl<S: OwnerThread<aeron_on_unavailable_counter_pair_t>> AeronUnavailableCounterPair<S> {}
 impl AeronUnavailableCounterPair {}
 impl<S: ResourceStorage<aeron_on_unavailable_counter_pair_t>> AeronUnavailableCounterPair<S> {
     #[inline]
@@ -18915,6 +19036,7 @@ impl AeronOptionHeader<CResource<aeron_option_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_option_header_t>> AeronOptionHeader<S> {}
 impl AeronOptionHeader {}
 impl<S: ResourceStorage<aeron_option_header_t>> AeronOptionHeader<S> {
     #[inline]
@@ -19147,6 +19269,7 @@ impl AeronPerThreadError<CResource<aeron_per_thread_error_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_per_thread_error_t>> AeronPerThreadError<S> {}
 impl AeronPerThreadError {}
 impl<S: ResourceStorage<aeron_per_thread_error_t>> AeronPerThreadError<S> {
     #[inline]
@@ -19422,6 +19545,7 @@ impl AeronPublicationConstants<CResource<aeron_publication_constants_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_publication_constants_t>> AeronPublicationConstants<S> {}
 impl AeronPublicationConstants {}
 impl<S: ResourceStorage<aeron_publication_constants_t>> AeronPublicationConstants<S> {
     #[inline]
@@ -19721,6 +19845,7 @@ impl AeronPublicationErrorValues<CResource<aeron_publication_error_values_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_publication_error_values_t>> AeronPublicationErrorValues<S> {}
 impl AeronPublicationErrorValues {}
 impl<S: ResourceStorage<aeron_publication_error_values_t>> AeronPublicationErrorValues<S> {
     #[inline]
@@ -19911,6 +20036,7 @@ impl<S: ResourceStorage<aeron_publication_t>> core::fmt::Debug for AeronPublicat
     }
 }
 impl AeronPublication<LiveCResource<aeron_publication_t>> {}
+impl<S: OwnerThread<aeron_publication_t>> AeronPublication<S> {}
 impl AeronPublication {
     #[inline]
     pub fn image_location(dst: &mut [u8], aeron_dir: &std::ffi::CStr, correlation_id: i64) -> Result<i32, AeronCError> {
@@ -20642,6 +20768,7 @@ impl AeronResolutionHeaderIpv4<CResource<aeron_resolution_header_ipv4_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_resolution_header_ipv4_t>> AeronResolutionHeaderIpv4<S> {}
 impl AeronResolutionHeaderIpv4 {}
 impl<S: ResourceStorage<aeron_resolution_header_ipv4_t>> AeronResolutionHeaderIpv4<S> {
     #[inline]
@@ -20906,6 +21033,7 @@ impl AeronResolutionHeaderIpv6<CResource<aeron_resolution_header_ipv6_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_resolution_header_ipv6_t>> AeronResolutionHeaderIpv6<S> {}
 impl AeronResolutionHeaderIpv6 {}
 impl<S: ResourceStorage<aeron_resolution_header_ipv6_t>> AeronResolutionHeaderIpv6<S> {
     #[inline]
@@ -21165,6 +21293,7 @@ impl AeronResolutionHeader<CResource<aeron_resolution_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_resolution_header_t>> AeronResolutionHeader<S> {}
 impl AeronResolutionHeader {}
 impl<S: ResourceStorage<aeron_resolution_header_t>> AeronResolutionHeader<S> {
     #[inline]
@@ -21415,6 +21544,7 @@ impl AeronResponseSetupHeader<CResource<aeron_response_setup_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_response_setup_header_t>> AeronResponseSetupHeader<S> {}
 impl AeronResponseSetupHeader {}
 impl<S: ResourceStorage<aeron_response_setup_header_t>> AeronResponseSetupHeader<S> {
     #[inline]
@@ -21677,6 +21807,7 @@ impl AeronRttmHeader<CResource<aeron_rttm_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_rttm_header_t>> AeronRttmHeader<S> {}
 impl AeronRttmHeader {}
 impl<S: ResourceStorage<aeron_rttm_header_t>> AeronRttmHeader<S> {
     #[inline]
@@ -21948,6 +22079,7 @@ impl AeronSetupHeader<CResource<aeron_setup_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_setup_header_t>> AeronSetupHeader<S> {}
 impl AeronSetupHeader {}
 impl<S: ResourceStorage<aeron_setup_header_t>> AeronSetupHeader<S> {
     #[inline]
@@ -22230,6 +22362,7 @@ impl AeronStatusMessageHeader<CResource<aeron_status_message_header_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_status_message_header_t>> AeronStatusMessageHeader<S> {}
 impl AeronStatusMessageHeader {}
 impl<S: ResourceStorage<aeron_status_message_header_t>> AeronStatusMessageHeader<S> {
     #[inline]
@@ -22527,6 +22660,7 @@ impl AeronStatusMessageOptionalHeader<CResource<aeron_status_message_optional_he
         }
     }
 }
+impl<S: OwnerThread<aeron_status_message_optional_header_t>> AeronStatusMessageOptionalHeader<S> {}
 impl AeronStatusMessageOptionalHeader {}
 impl<S: ResourceStorage<aeron_status_message_optional_header_t>> AeronStatusMessageOptionalHeader<S> {
     #[inline]
@@ -22765,6 +22899,7 @@ impl AeronStrToPtrHashMapKey<CResource<aeron_str_to_ptr_hash_map_key_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_str_to_ptr_hash_map_key_t>> AeronStrToPtrHashMapKey<S> {}
 impl AeronStrToPtrHashMapKey {}
 impl<S: ResourceStorage<aeron_str_to_ptr_hash_map_key_t>> AeronStrToPtrHashMapKey<S> {
     #[inline]
@@ -23048,6 +23183,7 @@ impl AeronStrToPtrHashMap<CResource<aeron_str_to_ptr_hash_map_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_str_to_ptr_hash_map_t>> AeronStrToPtrHashMap<S> {}
 impl AeronStrToPtrHashMap {}
 impl<S: ResourceStorage<aeron_str_to_ptr_hash_map_t>> AeronStrToPtrHashMap<S> {
     #[inline]
@@ -23336,6 +23472,7 @@ impl AeronSubscriptionConstants<CResource<aeron_subscription_constants_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_subscription_constants_t>> AeronSubscriptionConstants<S> {}
 impl AeronSubscriptionConstants {}
 impl<S: ResourceStorage<aeron_subscription_constants_t>> AeronSubscriptionConstants<S> {
     #[inline]
@@ -23498,6 +23635,9 @@ pub struct AeronSubscription<S: ResourceStorage<aeron_subscription_t> = LiveCRes
 }
 #[doc = r" Non-owning form used in callbacks and lifetime-bound getters."]
 pub type AeronSubscriptionRef = AeronSubscription<Borrowed<aeron_subscription_t>>;
+#[doc = r" Form lent to callbacks that run on the client conductor thread, and to values"]
+#[doc = r" read from it. It has only the methods that are safe there."]
+pub type AeronSubscriptionLent<'a> = AeronSubscription<Lent<'a, aeron_subscription_t>>;
 impl<S: ResourceStorage<aeron_subscription_t>> resource_sealed::Handle for AeronSubscription<S> {}
 impl<S: ResourceStorage<aeron_subscription_t>> ResourceHandle for AeronSubscription<S> {
     type Native = aeron_subscription_t;
@@ -23538,7 +23678,8 @@ impl<S: ResourceStorage<aeron_subscription_t>> core::fmt::Debug for AeronSubscri
             .finish()
     }
 }
-impl AeronSubscription<LiveCResource<aeron_subscription_t>> {
+impl AeronSubscription<LiveCResource<aeron_subscription_t>> {}
+impl<S: OwnerThread<aeron_subscription_t>> AeronSubscription<S> {
     #[inline]
     #[doc = "Poll the images under the subscription for available message fragments."]
     #[doc = " \n"]
@@ -24502,6 +24643,7 @@ impl Aeron<LiveCResource<aeron_t>> {
         Ok(result)
     }
 }
+impl<S: OwnerThread<aeron_t>> Aeron<S> {}
 impl Aeron {
     #[inline]
     #[doc = "Global file writing method, allows for interposition"]
@@ -26758,6 +26900,7 @@ impl AeronUdpChannelParams<CResource<aeron_udp_channel_params_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_udp_channel_params_t>> AeronUdpChannelParams<S> {}
 impl AeronUdpChannelParams {}
 impl<S: ResourceStorage<aeron_udp_channel_params_t>> AeronUdpChannelParams<S> {
     #[inline]
@@ -27079,6 +27222,7 @@ impl AeronUriParam<CResource<aeron_uri_param_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_uri_param_t>> AeronUriParam<S> {}
 impl AeronUriParam {}
 impl<S: ResourceStorage<aeron_uri_param_t>> AeronUriParam<S> {
     #[inline]
@@ -27339,6 +27483,7 @@ impl AeronUriParams<CResource<aeron_uri_params_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_uri_params_t>> AeronUriParams<S> {}
 impl AeronUriParams {
     #[inline]
     #[doc = "# Safety"]
@@ -27781,6 +27926,7 @@ impl AeronUriStringBuilder<CResource<aeron_uri_string_builder_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_uri_string_builder_t>> AeronUriStringBuilder<S> {}
 impl AeronUriStringBuilder {}
 impl<S: ResourceStorage<aeron_uri_string_builder_t>> AeronUriStringBuilder<S> {
     #[inline]
@@ -28507,6 +28653,7 @@ impl AeronUri<CResource<aeron_uri_t>> {
         }
     }
 }
+impl<S: OwnerThread<aeron_uri_t>> AeronUri<S> {}
 impl AeronUri {
     #[inline]
     #[doc = "# Safety"]
@@ -31951,16 +32098,16 @@ unsafe extern "C" fn aeron_on_new_subscription_t_callback_for_once_closure_catch
 pub trait AeronAvailableImageCallback {
     fn handle_aeron_on_available_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> ();
 }
 pub struct AeronAvailableImageLogger;
 impl AeronAvailableImageCallback for AeronAvailableImageLogger {
     fn handle_aeron_on_available_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         log::info!(
             "{}({}\n)",
@@ -31977,14 +32124,14 @@ impl AeronAvailableImageCallback for AeronAvailableImageLogger {
 #[doc = r" Any closure with the matching signature can be a callback."]
 #[doc = r" Retained-callback methods allocate it in a [`SharedHandler`]."]
 #[doc = r" The registering resource keeps that handler alive."]
-impl<F: FnMut(&AeronSubscription<Borrowed<aeron_subscription_t>>, &AeronImage<Borrowed<aeron_image_t>>) -> ()>
+impl<F: FnMut(&AeronSubscription<Lent<'_, aeron_subscription_t>>, &AeronImage<Lent<'_, aeron_image_t>>) -> ()>
     AeronAvailableImageCallback for F
 {
     #[inline]
     fn handle_aeron_on_available_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         self(subscription, image)
     }
@@ -31994,8 +32141,8 @@ impl<T: AeronAvailableImageCallback, P: CallbackPolicy> AeronAvailableImageCallb
     #[inline]
     fn handle_aeron_on_available_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         let mut inner = self.lock();
         inner.handle_aeron_on_available_image(subscription, image)
@@ -32018,8 +32165,8 @@ pub struct AeronAvailableImageSlot {
         std::sync::Mutex<
             Box<
                 dyn FnMut(
-                        &AeronSubscription<Borrowed<aeron_subscription_t>>,
-                        &AeronImage<Borrowed<aeron_image_t>>,
+                        &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+                        &AeronImage<Lent<'_, aeron_image_t>>,
                     ) -> ()
                     + Send,
             >,
@@ -32038,7 +32185,7 @@ impl AeronAvailableImageSlot {
     #[doc = r" Replaces the callback. Calls already using it can finish."]
     pub fn set<F>(&self, callback: F)
     where
-        F: FnMut(&AeronSubscription<Borrowed<aeron_subscription_t>>, &AeronImage<Borrowed<aeron_image_t>>) -> ()
+        F: FnMut(&AeronSubscription<Lent<'_, aeron_subscription_t>>, &AeronImage<Lent<'_, aeron_image_t>>) -> ()
             + Send
             + 'static,
     {
@@ -32058,8 +32205,8 @@ impl Default for AeronAvailableImageSlot {
 impl AeronAvailableImageCallback for AeronAvailableImageSlot {
     fn handle_aeron_on_available_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         self.callback
             .with(|callback| {
@@ -32072,8 +32219,8 @@ impl AeronAvailableImageCallback for AeronAvailableImageSlot {
 impl AeronAvailableImageCallback for NoHandler {
     fn handle_aeron_on_available_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         unreachable!("NoHandler is a None sentinel; its callback must never be invoked")
     }
@@ -32116,8 +32263,8 @@ unsafe extern "C" fn aeron_on_available_image_t_callback<F: AeronAvailableImageC
         let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
         let closure: &mut F = &mut *state;
         closure.handle_aeron_on_available_image(
-            &unsafe { AeronSubscription::from_ptr(subscription as *mut _) },
-            &unsafe { AeronImage::from_ptr(image as *mut _) },
+            &AeronSubscription::from_resource(unsafe { Lent::new(subscription as *mut _) }),
+            &AeronImage::from_resource(unsafe { Lent::new(image as *mut _) }),
         )
     })
 }
@@ -32159,8 +32306,8 @@ unsafe extern "C" fn aeron_on_available_image_t_callback_catch<F: AeronAvailable
         let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
         let closure: &mut F = &mut *state;
         closure.handle_aeron_on_available_image(
-            &unsafe { AeronSubscription::from_ptr(subscription as *mut _) },
-            &unsafe { AeronImage::from_ptr(image as *mut _) },
+            &AeronSubscription::from_resource(unsafe { Lent::new(subscription as *mut _) }),
+            &AeronImage::from_resource(unsafe { Lent::new(image as *mut _) }),
         )
     })
 }
@@ -32175,7 +32322,7 @@ unsafe extern "C" fn aeron_on_available_image_t_callback_catch<F: AeronAvailable
 #[doc = r" No `lock()`, `RefCell`, mutex or reference count. `poll`, `poll_fn` and"]
 #[doc = r" other `_fn` methods use this form"]
 unsafe extern "C" fn aeron_on_available_image_t_callback_for_once_closure_catch<
-    F: FnMut(&AeronSubscription<Borrowed<aeron_subscription_t>>, &AeronImage<Borrowed<aeron_image_t>>) -> (),
+    F: FnMut(&AeronSubscription<Lent<'_, aeron_subscription_t>>, &AeronImage<Lent<'_, aeron_image_t>>) -> (),
 >(
     clientd: *mut ::std::os::raw::c_void,
     subscription: *mut aeron_subscription_t,
@@ -32206,8 +32353,8 @@ unsafe extern "C" fn aeron_on_available_image_t_callback_for_once_closure_catch<
         }
         let closure: &mut F = unsafe { &mut *(clientd as *mut F) };
         closure(
-            &unsafe { AeronSubscription::from_ptr(subscription as *mut _) },
-            &unsafe { AeronImage::from_ptr(image as *mut _) },
+            &AeronSubscription::from_resource(unsafe { Lent::new(subscription as *mut _) }),
+            &AeronImage::from_resource(unsafe { Lent::new(image as *mut _) }),
         )
     })
 }
@@ -32223,16 +32370,16 @@ unsafe extern "C" fn aeron_on_available_image_t_callback_for_once_closure_catch<
 pub trait AeronUnavailableImageCallback {
     fn handle_aeron_on_unavailable_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> ();
 }
 pub struct AeronUnavailableImageLogger;
 impl AeronUnavailableImageCallback for AeronUnavailableImageLogger {
     fn handle_aeron_on_unavailable_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         log::info!(
             "{}({}\n)",
@@ -32249,14 +32396,14 @@ impl AeronUnavailableImageCallback for AeronUnavailableImageLogger {
 #[doc = r" Any closure with the matching signature can be a callback."]
 #[doc = r" Retained-callback methods allocate it in a [`SharedHandler`]."]
 #[doc = r" The registering resource keeps that handler alive."]
-impl<F: FnMut(&AeronSubscription<Borrowed<aeron_subscription_t>>, &AeronImage<Borrowed<aeron_image_t>>) -> ()>
+impl<F: FnMut(&AeronSubscription<Lent<'_, aeron_subscription_t>>, &AeronImage<Lent<'_, aeron_image_t>>) -> ()>
     AeronUnavailableImageCallback for F
 {
     #[inline]
     fn handle_aeron_on_unavailable_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         self(subscription, image)
     }
@@ -32266,8 +32413,8 @@ impl<T: AeronUnavailableImageCallback, P: CallbackPolicy> AeronUnavailableImageC
     #[inline]
     fn handle_aeron_on_unavailable_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         let mut inner = self.lock();
         inner.handle_aeron_on_unavailable_image(subscription, image)
@@ -32290,8 +32437,8 @@ pub struct AeronUnavailableImageSlot {
         std::sync::Mutex<
             Box<
                 dyn FnMut(
-                        &AeronSubscription<Borrowed<aeron_subscription_t>>,
-                        &AeronImage<Borrowed<aeron_image_t>>,
+                        &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+                        &AeronImage<Lent<'_, aeron_image_t>>,
                     ) -> ()
                     + Send,
             >,
@@ -32310,7 +32457,7 @@ impl AeronUnavailableImageSlot {
     #[doc = r" Replaces the callback. Calls already using it can finish."]
     pub fn set<F>(&self, callback: F)
     where
-        F: FnMut(&AeronSubscription<Borrowed<aeron_subscription_t>>, &AeronImage<Borrowed<aeron_image_t>>) -> ()
+        F: FnMut(&AeronSubscription<Lent<'_, aeron_subscription_t>>, &AeronImage<Lent<'_, aeron_image_t>>) -> ()
             + Send
             + 'static,
     {
@@ -32330,8 +32477,8 @@ impl Default for AeronUnavailableImageSlot {
 impl AeronUnavailableImageCallback for AeronUnavailableImageSlot {
     fn handle_aeron_on_unavailable_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         self.callback
             .with(|callback| {
@@ -32344,8 +32491,8 @@ impl AeronUnavailableImageCallback for AeronUnavailableImageSlot {
 impl AeronUnavailableImageCallback for NoHandler {
     fn handle_aeron_on_unavailable_image(
         &mut self,
-        subscription: &AeronSubscription<Borrowed<aeron_subscription_t>>,
-        image: &AeronImage<Borrowed<aeron_image_t>>,
+        subscription: &AeronSubscription<Lent<'_, aeron_subscription_t>>,
+        image: &AeronImage<Lent<'_, aeron_image_t>>,
     ) -> () {
         unreachable!("NoHandler is a None sentinel; its callback must never be invoked")
     }
@@ -32389,8 +32536,8 @@ unsafe extern "C" fn aeron_on_unavailable_image_t_callback<F: AeronUnavailableIm
         let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
         let closure: &mut F = &mut *state;
         closure.handle_aeron_on_unavailable_image(
-            &unsafe { AeronSubscription::from_ptr(subscription as *mut _) },
-            &unsafe { AeronImage::from_ptr(image as *mut _) },
+            &AeronSubscription::from_resource(unsafe { Lent::new(subscription as *mut _) }),
+            &AeronImage::from_resource(unsafe { Lent::new(image as *mut _) }),
         )
     })
 }
@@ -32436,8 +32583,8 @@ unsafe extern "C" fn aeron_on_unavailable_image_t_callback_catch<
         let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
         let closure: &mut F = &mut *state;
         closure.handle_aeron_on_unavailable_image(
-            &unsafe { AeronSubscription::from_ptr(subscription as *mut _) },
-            &unsafe { AeronImage::from_ptr(image as *mut _) },
+            &AeronSubscription::from_resource(unsafe { Lent::new(subscription as *mut _) }),
+            &AeronImage::from_resource(unsafe { Lent::new(image as *mut _) }),
         )
     })
 }
@@ -32453,7 +32600,7 @@ unsafe extern "C" fn aeron_on_unavailable_image_t_callback_catch<
 #[doc = r" No `lock()`, `RefCell`, mutex or reference count. `poll`, `poll_fn` and"]
 #[doc = r" other `_fn` methods use this form"]
 unsafe extern "C" fn aeron_on_unavailable_image_t_callback_for_once_closure_catch<
-    F: FnMut(&AeronSubscription<Borrowed<aeron_subscription_t>>, &AeronImage<Borrowed<aeron_image_t>>) -> (),
+    F: FnMut(&AeronSubscription<Lent<'_, aeron_subscription_t>>, &AeronImage<Lent<'_, aeron_image_t>>) -> (),
 >(
     clientd: *mut ::std::os::raw::c_void,
     subscription: *mut aeron_subscription_t,
@@ -32484,8 +32631,8 @@ unsafe extern "C" fn aeron_on_unavailable_image_t_callback_for_once_closure_catc
         }
         let closure: &mut F = unsafe { &mut *(clientd as *mut F) };
         closure(
-            &unsafe { AeronSubscription::from_ptr(subscription as *mut _) },
-            &unsafe { AeronImage::from_ptr(image as *mut _) },
+            &AeronSubscription::from_resource(unsafe { Lent::new(subscription as *mut _) }),
+            &AeronImage::from_resource(unsafe { Lent::new(image as *mut _) }),
         )
     })
 }

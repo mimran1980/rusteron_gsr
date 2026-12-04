@@ -62,11 +62,13 @@ fn client(dir: &str) -> Result<Aeron, AeronCError> {
     Ok(client)
 }
 
-fn image(subscription: &AeronSubscription, running: &AtomicBool) -> Result<AeronImage, Box<dyn Error>> {
+fn image<'a>(
+    subscription: &'a AeronSubscription,
+    running: &AtomicBool,
+) -> Result<Tied<'a, AeronImage, AeronSubscription>, Box<dyn Error>> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        // SAFETY: each peer keeps its subscription and polls only the image, on its own thread
-        if let Some(image) = unsafe { subscription.image_at_index(0) } {
+        if let Some(image) = subscription.image_at_index(0) {
             return Ok(image);
         }
         if !running.load(Ordering::Acquire) || Instant::now() >= deadline {

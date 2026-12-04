@@ -475,13 +475,12 @@ impl AeronArchiveReplayMerge {
     ///
     /// Do not poll the subscription from inside a merge poll: that delivers fragments twice
     ///
-    /// # Safety
-    /// The merge keeps `subscription` open and polls its images on this thread. Until the
-    /// merge drops, use the subscription only on this thread too: it is `Send`, and Aeron C
-    /// reads and writes the image position without synchronisation, so a poll on another
-    /// thread races the merge, which is undefined behaviour
-    pub unsafe fn new(
-        subscription: &AeronSubscription,
+    /// The merge polls the subscription's images on this thread, and Aeron C reads and writes
+    /// the image position without synchronisation, so the merge borrows the subscription,
+    /// which cannot move to another thread meanwhile. It derefs to
+    /// [`AeronArchiveReplayMergeRef`]
+    pub fn new<'a>(
+        subscription: &'a AeronSubscription,
         archive: AeronArchive,
         replay_channel: &std::ffi::CStr,
         replay_destination: &std::ffi::CStr,
@@ -490,9 +489,9 @@ impl AeronArchiveReplayMerge {
         start_position: i64,
         epoch_clock: i64,
         merge_progress_timeout_ms: i64,
-    ) -> Result<Self, AeronCError> {
+    ) -> Result<Tied<'a, Self, AeronSubscription>, AeronCError> {
         // The merge keeps its own reference to the archive, so `archive` can drop here
-        Self::new_native(
+        let merge = Self::new_native(
             subscription,
             &archive,
             replay_channel,
@@ -502,7 +501,10 @@ impl AeronArchiveReplayMerge {
             start_position,
             epoch_clock,
             merge_progress_timeout_ms,
-        )
+        )?;
+        // SAFETY: the merge cannot be closed through its borrowed form, so its allocation
+        // stays where it is until the owner drops
+        Ok(unsafe { Tied::new(merge, subscription) })
     }
 }
 

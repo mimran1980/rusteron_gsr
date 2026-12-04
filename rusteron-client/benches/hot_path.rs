@@ -287,8 +287,7 @@ fn hot_path(c: &mut Criterion) {
     g.bench_function("exclusive_publication_get_constants", |b| {
         b.iter(|| black_box(h.exclusive.get_constants()))
     });
-    // SAFETY: the image and its subscription stay on this thread
-    let image = unsafe { h.subscription.image_at_index(0) }.expect("subscription has an image");
+    let image = h.subscription.image_at_index(0).expect("subscription has an image");
     g.bench_function("image_get_constants", |b| b.iter(|| black_box(image.get_constants())));
     drop(image);
     // Compare with `poll_per_fragment` to get the cost of copying the header values

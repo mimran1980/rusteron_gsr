@@ -100,7 +100,7 @@ and [callback docs](https://github.com/gsrxyz/rusteron/blob/main/rusteron-archiv
 
 ### Callback arguments are borrowed
 
-Wrapper arguments such as `&AeronHeader`, `&AeronImageRef` and
+Wrapper arguments such as `&AeronHeader`, `&AeronImageRef`, `&AeronImageLent<'_>` and
 `&AeronArchiveRecordingDescriptorRef` are valid for the call only. Aeron may
 free or reuse the struct once the callback returns, so the compiler rejects code
 that keeps the references. Copy the fields you need, such

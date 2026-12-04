@@ -26,13 +26,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     aeron.start()?;
 
     // the image passed here is valid only during the call; retain one from the subscription
-    let on_available = SharedHandler::new_shared(|_sub: &AeronSubscriptionRef, image: &AeronImageRef| {
+    let on_available = SharedHandler::new_shared(|_sub: &AeronSubscriptionLent<'_>, image: &AeronImageLent<'_>| {
         if let Ok(constants) = image.get_constants() {
             println!(">> image available: session {}", constants.session_id());
         }
     });
-    // callbacks run on the conductor thread: a borrowed image offers constants and status, not polls
-    let on_unavailable = SharedHandler::new_shared(|_sub: &AeronSubscriptionRef, image: &AeronImageRef| {
+    // callbacks run on the conductor thread: a lent image offers constants and status, not polls
+    let on_unavailable = SharedHandler::new_shared(|_sub: &AeronSubscriptionLent<'_>, image: &AeronImageLent<'_>| {
         println!("<< image unavailable, end of stream: {}", image.is_end_of_stream());
     });
     let subscription = aeron
@@ -44,8 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let image = loop {
-        // SAFETY: the image and its subscription stay on this thread
-        if let Some(image) = unsafe { subscription.image_by_session_id(publication.session_id()) } {
+        if let Some(image) = subscription.image_by_session_id(publication.session_id()) {
             break image;
         }
         if Instant::now() > deadline {
@@ -56,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("retained the image of session {}", publication.session_id());
 
     // borrowed for the closure only: no retain or release
-    subscription.for_each_image(|img| println!("for_each_image: image closed: {}", img.is_closed()));
+    subscription.for_each_image(|img| println!("for_each_image: image at position {}", img.position()));
 
     for i in 0..MESSAGES {
         let message = format!("message {i}");

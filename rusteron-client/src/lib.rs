@@ -502,9 +502,8 @@ mod assembler_tests {
         Ok(())
     }
 
-    fn image(subscription: &AeronSubscription) -> Result<AeronImage, AeronCError> {
-        // SAFETY: each test polls the image and its subscription on the test thread only
-        unsafe { subscription.image_at_index(0) }.ok_or_else(|| AeronCError::from_code(-1))
+    fn image(subscription: &AeronSubscription) -> Result<Tied<'_, AeronImage, AeronSubscription>, AeronCError> {
+        subscription.image_at_index(0).ok_or_else(|| AeronCError::from_code(-1))
     }
 
     fn push(received: &Received) -> impl FnMut(&[u8], &AeronHeader) + use<> {
@@ -592,7 +591,7 @@ mod assembler_tests {
     fn image_poll_with_image_fragment_assembler() -> Result<(), Box<dyn std::error::Error>> {
         reassembles(1611, |rx| {
             let mut asm = AeronImageFragmentAssembler::new(push(&rx))?;
-            Ok(move |sub: &mut AeronSubscription| asm.poll(&mut image(sub)?, 10))
+            Ok(move |sub: &mut AeronSubscription| asm.poll(&*image(sub)?, 10))
         })
     }
 
@@ -620,7 +619,7 @@ mod assembler_tests {
     fn image_controlled_poll_with_image_controlled_fragment_assembler() -> Result<(), Box<dyn std::error::Error>> {
         reassembles(1614, |rx| {
             let mut asm = AeronImageControlledFragmentAssembler::new(push_controlled(&rx))?;
-            Ok(move |sub: &mut AeronSubscription| asm.poll(&mut image(sub)?, 10))
+            Ok(move |sub: &mut AeronSubscription| asm.poll(&*image(sub)?, 10))
         })
     }
 
@@ -2570,9 +2569,8 @@ mod tests {
                     "on counter key={:?}, label={:?} registration_id={registration_id}, counter_id={counter_id}, value={}, {counters_reader:?}",
                     counters_reader.get_counter_key(counter_id),
                     counters_reader.get_counter_label(counter_id, 1000),
-                    counters_reader
-                        .addr_atomic(counter_id)
-                        .load(std::sync::atomic::Ordering::Acquire)
+                    // SAFETY: only loads
+                    unsafe { counters_reader.addr_atomic(counter_id) }.load(std::sync::atomic::Ordering::Acquire)
                 );
 
                 assert_eq!(
@@ -3911,8 +3909,7 @@ mod tests {
             assert!(Instant::now() < deadline, "request channel did not connect");
             sleep(Duration::from_millis(1));
         }
-        // SAFETY: the image and its subscription stay on this thread
-        let image = unsafe { requests.image_at_index(0) }.ok_or("request image is missing")?;
+        let image = requests.image_at_index(0).ok_or("request image is missing")?;
         let response_publication_channel = ChannelUri::set_param(
             response_channel.to_str()?,
             "response-correlation-id",
@@ -4321,7 +4318,11 @@ mod tests {
     }
 
     impl AeronAvailableImageCallback for CountingAvailableImageHandler {
-        fn handle_aeron_on_available_image(&mut self, _subscription: &AeronSubscriptionRef, _image: &AeronImageRef) {
+        fn handle_aeron_on_available_image(
+            &mut self,
+            _subscription: &AeronSubscriptionLent<'_>,
+            _image: &AeronImageLent<'_>,
+        ) {
             self.available.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -5724,8 +5725,7 @@ mod tests {
         assert!(seen >= 1);
 
         // normal order: image handle dropped while the subscription is alive
-        // SAFETY: every image and the subscription stay on this thread
-        unsafe {
+        {
             let image = subscription.image_at_index(0).expect("image at 0");
             let session_id = image.get_constants().unwrap().session_id();
             assert!(subscription.image_by_session_id(session_id).is_some());
@@ -5736,8 +5736,8 @@ mod tests {
         assert!(subscription.poll_fn(|_, _| {}, 4).is_ok());
 
         // adversarial order: subscription closed while a retained image handle lives
-        // SAFETY: the image and the subscription stay on this thread
-        let image = unsafe { subscription.image_at_index(0) }.expect("image at 0");
+        // SAFETY: the image stays on this thread and the subscription is dropped, never moved
+        let image = unsafe { subscription.image_at_index(0).expect("image at 0").into_inner() };
         drop(subscription);
         drop(image); // must be a safe no-op, not a UAF release
 
@@ -5779,9 +5779,8 @@ mod tests {
         while subscription.image_count().unwrap_or(0) == 0 && Instant::now() < deadline {
             sleep(Duration::from_millis(10));
         }
-        // SAFETY: both images and the subscription stay on this thread
-        let (first, second) = unsafe { (subscription.image_at_index(0), subscription.image_at_index(0)) };
-        let (first, second) = (first.expect("image at 0"), second.expect("image at 0"));
+        let first = subscription.image_at_index(0).expect("image at 0");
+        let second = subscription.image_at_index(0).expect("image at 0");
         // SAFETY: `second` keeps the image retained for every read.
         let refcnt = || unsafe { aeron_image_refcnt_acquire(second.get_inner()) };
         assert_eq!(refcnt(), 3, "the subscription and both handles hold the image");
@@ -5827,13 +5826,15 @@ mod tests {
         let unavailable = {
             let retained = retained.clone();
             let retain_result = retain_result.clone();
-            SharedHandler::new_shared(move |subscription: &AeronSubscriptionRef, image: &AeronImageRef| {
-                let result = unsafe { subscription.image_retain(image) };
-                if result.is_ok() {
-                    retained.store(image.get_inner(), Ordering::Release);
-                }
-                *retain_result.lock().unwrap() = Some(result);
-            })
+            SharedHandler::new_shared(
+                move |subscription: &AeronSubscriptionLent<'_>, image: &AeronImageLent<'_>| {
+                    let result = unsafe { subscription.image_retain(image) };
+                    if result.is_ok() {
+                        retained.store(image.get_inner(), Ordering::Release);
+                    }
+                    *retain_result.lock().unwrap() = Some(result);
+                },
+            )
         };
         let publication = aeron
             .add_publication(AERON_IPC_STREAM, 1904, Duration::from_secs(5))
@@ -5906,8 +5907,8 @@ mod tests {
         while subscription.image_count().unwrap_or(0) == 0 && Instant::now() < deadline {
             sleep(Duration::from_millis(10));
         }
-        // SAFETY: the image and the subscription stay on this thread
-        let image = unsafe { subscription.image_at_index(0) }.expect("image at 0");
+        // SAFETY: the image stays on this thread and the subscription is closed, never moved
+        let image = unsafe { subscription.image_at_index(0).expect("image at 0").into_inner() };
 
         subscription.close().unwrap();
         assert!(!image.is_closed(), "the retained image keeps its subscription open");
@@ -6247,10 +6248,11 @@ mod tests {
         rusteron_code_gen::test_logger::init(log::LevelFilter::Info);
         let (aeron, driver, _error_handler) = setup_aeron_for_uaf_test();
 
-        let avail_handler =
-            SharedHandler::new_shared(move |subscription: &AeronSubscriptionRef, image: &AeronImageRef| {
+        let avail_handler = SharedHandler::new_shared(
+            move |subscription: &AeronSubscriptionLent<'_>, image: &AeronImageLent<'_>| {
                 log::info!("Available image callback invoked");
-            });
+            },
+        );
 
         let local_avail = avail_handler.clone();
 
@@ -6298,8 +6300,9 @@ mod tests {
 
         const CYCLES: i32 = 5;
         for i in 0..CYCLES {
-            let handler =
-                SharedHandler::new_shared(move |_subscription: &AeronSubscriptionRef, _image: &AeronImageRef| {});
+            let handler = SharedHandler::new_shared(
+                move |_subscription: &AeronSubscriptionLent<'_>, _image: &AeronImageLent<'_>| {},
+            );
             let sub = aeron
                 .add_subscription(
                     AERON_IPC_STREAM,

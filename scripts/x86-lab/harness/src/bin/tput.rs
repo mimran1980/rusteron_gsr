@@ -51,8 +51,7 @@ fn main() {
                 .unwrap()
                 .poll_blocking(Duration::from_secs(5))
                 .unwrap();
-            // SAFETY: the image is dropped at once, on this thread
-            wait_until("publisher", 30, || unsafe { subscription.image_at_index(0) }.is_some());
+            wait_until("publisher", 30, || subscription.image_at_index(0).is_some());
             pin(cpu);
             report("udp", &measure(&subscription, seconds));
         }
@@ -73,8 +72,7 @@ fn main() {
         let running = Arc::clone(&running);
         std::thread::spawn(move || publish(&running, c"aeron:ipc", publisher_cpu))
     };
-    // SAFETY: the image is dropped at once, on this thread
-    wait_until("publisher", 10, || unsafe { subscription.image_at_index(0) }.is_some());
+    wait_until("publisher", 10, || subscription.image_at_index(0).is_some());
     pin(subscriber_cpu);
     let samples = measure(&subscription, seconds);
     running.store(false, Ordering::Release);

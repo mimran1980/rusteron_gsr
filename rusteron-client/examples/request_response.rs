@@ -57,15 +57,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // the image callback runs on the client conductor thread, so it only queues the new client
             let new_clients: Arc<Mutex<Vec<(i32, i64)>>> = Arc::default();
             let on_image_clients = new_clients.clone();
-            let image_handler =
-                SharedHandler::new_shared(move |_subscription: &AeronSubscriptionRef, image: &AeronImageRef| {
+            let image_handler = SharedHandler::new_shared(
+                move |_subscription: &AeronSubscriptionLent<'_>, image: &AeronImageLent<'_>| {
                     if let Ok(constants) = image.get_constants() {
                         on_image_clients
                             .lock()
                             .unwrap()
                             .push((constants.session_id(), constants.correlation_id()));
                     }
-                });
+                },
+            );
             let server_subscription = aeron
                 .async_add_subscription(
                     &cformat!("{request_channel}"),
@@ -76,14 +77,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .poll_blocking(Duration::from_secs(5))?;
 
             // declared after the subscription, so the retained images drop before it closes
-            let mut clients: Vec<Client> = Vec::new();
+            let mut clients: Vec<Client<'_>> = Vec::new();
             let mut reply = Vec::new();
             while running.load(Ordering::Acquire) {
                 let arrived = std::mem::take(&mut *new_clients.lock().unwrap());
                 for (session_id, correlation_id) in arrived {
                     // `None` when the client has already gone away
-                    // SAFETY: the images and the subscription stay on this server thread
-                    let Some(image) = (unsafe { server_subscription.image_by_session_id(session_id) }) else {
+                    let Some(image) = server_subscription.image_by_session_id(session_id) else {
                         continue;
                     };
                     let channel = AeronUriStringBuilder::udp_control(&response_control, ControlMode::Response)?
@@ -210,8 +210,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// A connected requester: its request image, and the response publication keyed by the
 /// image's correlation id, added without blocking the server loop.
-struct Client {
-    image: AeronImage,
+struct Client<'a> {
+    image: Tied<'a, AeronImage, AeronSubscription>,
     pending: Option<AeronAsyncAddPublication>,
     publication: Option<AeronPublication>,
 }

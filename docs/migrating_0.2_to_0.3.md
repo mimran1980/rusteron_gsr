@@ -15,12 +15,12 @@ explicit type annotations and low-level FFI access.
 | Function arguments annotated as the default owning wrapper | Add a storage parameter if the function should also accept borrowed views |
 | Cloning an Archive context or native assembler | Keep one owner. Borrow it, or share a newly created context through `Rc` during setup |
 | Cloning a subscription | Keep one owner and move it to the thread that polls it |
-| `AeronArchiveReplayMerge::new(&subscription, &archive, ...)` | Pass `archive` by value. Pass `archive.clone()` if you use the archive after the merge, and leave it idle until the merge drops. The call is `unsafe`: keep the subscription on this thread until the merge drops |
+| `AeronArchiveReplayMerge::new(&subscription, &archive, ...)` | Pass `archive` by value. Pass `archive.clone()` if you use the archive after the merge, and leave it idle until the merge drops. The merge comes back as a `Tied` guard that borrows the subscription until it drops |
 | Cloning a recording descriptor poller | Keep one mutable owner. `poll()` takes `&mut self` and needs a consumer installed by `reset()` |
 | `close()` or `delete()` followed by reuse | These consume the owning handle. Use another owning clone if supported |
 | `From<*mut T>`, `From<native_struct>` or implicit native struct `Deref` | Use the documented unsafe constructors or explicit field getters |
 | Holding a configuration string across a setter | Use the `unsafe` getter's `&str` straight away, or call `_owned()` for a copy |
-| Raw counter addresses used as references | Use `addr_atomic()` |
+| Raw counter addresses used as references | Use `get_counter_value()` to read; `addr_atomic()` is `unsafe` |
 | `find_recording` or `collect_recordings` predicates reading `d.stream_id` | Call the getters, e.g. `d.stream_id()`. The predicate sees the borrowed descriptor, and only matches are copied into a `RecordingDescriptor` |
 | `timestamp_offset_reserved("...")` | Use `media_rcv_timestamp_offset("reserved")`, `channel_rcv_timestamp_offset("reserved")` or `channel_snd_timestamp_offset("reserved")`. Aeron defines `reserved` as a value, not a key |
 | Exhaustive matches on public Rust enums | Add a fallback arm. The enums are `#[non_exhaustive]` |
@@ -226,6 +226,18 @@ let owning_id = client_id(client);
 let borrowed = client.as_ref();
 assert_eq!(owning_id, client_id(&borrowed));
 # }
+```
+
+A generic helper that polls a subscription or image, or reads its position, bounds
+the storage with `OwnerThread` instead, which leaves out the handles lent to image
+callbacks:
+
+```rust
+use rusteron_archive::{AeronSubscription, OwnerThread, bindings::aeron_subscription_t};
+
+fn drain<S: OwnerThread<aeron_subscription_t>>(subscription: &AeronSubscription<S>) -> i32 {
+    subscription.poll_fn(|_, _| {}, 10).unwrap_or(0)
+}
 ```
 
 Add `S: Clone` if the function clones its handle. Borrowed and inline storage
@@ -585,8 +597,10 @@ println!("received {bytes} bytes");
 With a fixed-callback `FragmentAssembler`, `handler()` and `handler_mut()` expose
 the callback between polls.
 
-Callback wrapper types now reflect borrowing. Image callbacks and `for_each_image`
-use `&AeronImageRef`, and headers use `&AeronHeader`. Update explicit callback
+Callback wrapper types now reflect borrowing. `for_each_image` uses
+`&AeronImageRef`, and headers use `&AeronHeader`. Image callbacks run on the
+conductor thread and get `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>`,
+which offer constants and status reads but no polls. Update explicit callback
 signatures and copy any fields you need after the callback returns.
 
 Registered handlers stay alive until native cleanup. Archive connections keep the
@@ -649,8 +663,9 @@ alive. Raw output-parameter variants such as `get_buffers_into()` need `unsafe`
 when their output borrows native memory. Pointer-free header snapshots are
 independent values.
 
-`addr()` on a counter returns a raw pointer. Use `addr_atomic()` with an explicit
-atomic ordering for safe concurrent access.
+`addr()` on a counter returns a raw pointer. Read a counter with
+`get_counter_value()`. `addr_atomic()` is `unsafe`: Aeron C reads counters with
+plain loads, so only load through it, or store only to a counter you own.
 
 ## Archive ownership and strings
 

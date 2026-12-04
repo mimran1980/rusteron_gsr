@@ -21,15 +21,17 @@ local until reviewed.
 - `AeronSubscription` is `Send` but not `Sync`. Create it on one thread and move it to
   the thread that polls it. Exclusive publications and images stay local.
 - A retained image from `image_at_index` or `image_by_session_id` keeps the
-  subscription's native object alive. Do not use it after the subscription moves to
-  another thread: Aeron C reads and writes the image position without synchronisation,
-  so the threads race. The subscription is `Send` and the image is not tied to it, so the
-  compiler cannot check this: both getters, and `AeronArchiveReplayMerge::new`, are
-  `unsafe`. Polling it inside a poll of its own subscription delivers fragments twice.
+  subscription's native object alive. Aeron C reads and writes the image position
+  without synchronisation, so the image must stay on the subscription's thread. Both
+  getters, and `AeronArchiveReplayMerge::new`, return a `Tied` guard that borrows the
+  subscription, so the compiler stops the subscription moving while the image lives.
+  `unsafe into_inner()` drops that check. Polling an image inside a poll of its own
+  subscription delivers fragments twice.
 - Image callbacks run on the client conductor thread while your thread polls. The
-  `&AeronSubscriptionRef` and `&AeronImageRef` they receive offer only what is safe
-  there: constants, `is_closed`, end-of-stream and status reads. Polls, `position`,
-  `reject`, `is_connected`, `image_count` and `for_each_image` need the owning handle.
+  `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` they receive offer only what
+  is safe there: constants, `is_closed`, end-of-stream and status reads. Polls,
+  `position`, `reject`, `is_connected`, `image_count` and `for_each_image` need a
+  handle on the owning thread, owned or borrowed (`OwnerThread` storage).
 - Native cleanup runs when the last owning handle drops. `close()` on a shared handle
   releases that handle's reference. Other clones and active claims stay valid.
   Explicit native removal APIs bypass this and are unsafe.
@@ -198,8 +200,13 @@ context.set_error_handler(Some(callback.clone()))?;
 - Read retained callback state with `handler.lock()`, outside the poll loop.
 - In agent-invoker mode, keep conductor work, registration and cleanup on one thread.
   Prefer the background conductor when several threads share a client.
-- Counter `addr()` returns a raw pointer. Use `addr_atomic()` for safe atomic loads and
-  updates. `AeronCountersReader::addr_atomic` checks the counter id first.
+- Counter `addr()` returns a raw pointer. Read counters with `get_counter_value()`.
+  `AeronCountersReader::addr_atomic` checks the counter id but is `unsafe`: Aeron C
+  reads counters with plain loads, so store only to a counter you own.
+- Inside a poll handler or a `for_each_image` closure, do not call `poll`,
+  `image_count`, `is_connected` or `for_each_image` on the same subscription. Aeron C
+  lets the conductor free the image list the outer call is still walking once an inner
+  call sees a newer one.
 
 ## Measuring callback cost
 

@@ -219,8 +219,7 @@ fn block_poll_redelivers_the_block() {
             ipc.subscription.block_poll_fn(|buffer, _, _| f(buffer), 1 << 16);
         }),
         ("image", 5005, |ipc, f| {
-            // SAFETY: the image and its subscription stay on the test thread
-            let image = unsafe { ipc.subscription.image_at_index(0) }.expect("connected image");
+            let image = ipc.subscription.image_at_index(0).expect("connected image");
             image.block_poll_fn(|buffer, _, _| f(buffer), 1 << 16).unwrap();
         }),
     ];
@@ -250,7 +249,7 @@ fn block_poll_redelivers_the_block() {
 #[test]
 #[serial]
 fn image_poll_variants_redeliver() {
-    type Poll = fn(&mut AeronImage, &mut dyn FnMut(&[u8]));
+    type Poll = fn(&AeronImageRef, &mut dyn FnMut(&[u8]));
     let variants: [(&str, Poll); 4] = [
         ("poll", |image, f| {
             image.poll_fn(|buffer, _| f(buffer), 10).unwrap();
@@ -284,13 +283,12 @@ fn image_poll_variants_redeliver() {
     ];
     for (i, (name, poll)) in variants.into_iter().enumerate() {
         let ipc = ipc(5100 + i as i32);
-        // SAFETY: the image and its subscription stay on the test thread
-        let mut image = unsafe { ipc.subscription.image_at_index(0) }.expect("connected image");
+        let image = ipc.subscription.image_at_index(0).expect("connected image");
         offer(&ipc.publication, 1..=3);
 
         let mut seen = vec![];
         let payload = poll_until_panic(|| {
-            poll(&mut image, &mut |buffer| {
+            poll(&image, &mut |buffer| {
                 seen.push(value(buffer));
                 if value(buffer) == 2 {
                     boom();
@@ -300,7 +298,7 @@ fn image_poll_variants_redeliver() {
         assert_eq!(panic_message(&*payload), "boom", "{name}");
         assert_eq!(seen, [1, 2], "{name}");
 
-        let again = collect(3, |again| poll(&mut image, &mut |buffer| again.push(value(buffer))));
+        let again = collect(3, |again| poll(&image, &mut |buffer| again.push(value(buffer))));
         assert_eq!(again, [1, 2, 3], "{name}");
     }
 }
@@ -448,8 +446,7 @@ fn direct_poll_recovers_after_panic_without_shared_callback_storage() {
 fn direct_image_poll_accepts_an_owned_fragment_assembler() {
     let ipc = ipc(5037);
     offer(&ipc.publication, [1, 2]);
-    // SAFETY: the image and its subscription stay on the test thread
-    let image = unsafe { ipc.subscription.image_at_index(0) }.unwrap();
+    let image = ipc.subscription.image_at_index(0).unwrap();
     let mut seen = Vec::new();
     {
         let mut assembler = FragmentAssembler::new(|bytes: &[u8], _: &AeronHeader| seen.push(value(bytes))).unwrap();
@@ -796,7 +793,7 @@ fn conductor_callback_panic_with_broken_stderr_does_not_abort() {
 fn child_conductor_callback_panics() {
     static FIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let ipc = ipc(5023);
-    let on_available = SharedHandler::new_shared(|_: &AeronSubscriptionRef, _: &AeronImageRef| {
+    let on_available = SharedHandler::new_shared(|_: &AeronSubscriptionLent<'_>, _: &AeronImageLent<'_>| {
         FIRED.store(true, std::sync::atomic::Ordering::Release);
         boom()
     });
@@ -818,8 +815,7 @@ fn closure_assembler_reassembles_across_polls_and_closures() {
     let mut ipc = ipc(5040);
     let length = ipc.publication.max_payload_length().unwrap() + 17;
     let mut assembler = AeronFragmentClosureAssembler::new().unwrap();
-    // SAFETY: the image and its subscription stay on the test thread
-    let image = unsafe { ipc.subscription.image_at_index(0) }.unwrap();
+    let image = ipc.subscription.image_at_index(0).unwrap();
     wait(|| ipc.publication.offer(&vec![0xA5; length]).is_ok());
 
     let mut whole = Vec::new();
@@ -921,8 +917,7 @@ fn controlled_closure_assembler_abort_and_panic_redeliver() {
     assert_eq!(panic_message(&*payload), "boom");
 
     // the panicking message 2 comes back, this time through an image poll
-    // SAFETY: the image and its subscription stay on the test thread
-    let image = unsafe { ipc.subscription.image_at_index(0) }.unwrap();
+    let image = ipc.subscription.image_at_index(0).unwrap();
     wait(|| {
         let handler = &mut assembler.with(|msg, _| {
             seen.push(value(msg));

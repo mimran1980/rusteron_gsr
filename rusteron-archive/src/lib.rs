@@ -2001,20 +2001,17 @@ mod tests {
             archive.get_max_recorded_position(recording_id)
         );
 
-        // SAFETY: the subscription stays on this thread and is never polled during the merge
-        let replay_merge = unsafe {
-            AeronArchiveReplayMerge::new(
-                &subscription,
-                archive.clone(),
-                &replay_channel,
-                &replay_destination,
-                &live_destination,
-                recording_id,
-                start_position,
-                Aeron::epoch_clock(),
-                60_000,
-            )?
-        };
+        let replay_merge = AeronArchiveReplayMerge::new(
+            &subscription,
+            archive.clone(),
+            &replay_channel,
+            &replay_destination,
+            &live_destination,
+            recording_id,
+            start_position,
+            Aeron::epoch_clock(),
+            60_000,
+        )?;
 
         info!(
             "ReplayMerge initialization: recordingId={}, startPosition={}, subscriptionChannel={:?}, replayChannel={:?}, replayDestination={:?}, liveDestination={:?}",
@@ -2477,8 +2474,7 @@ mod tests {
                 assert!(Instant::now() < deadline, "live replay did not connect");
                 sleep(Duration::from_millis(1));
             }
-            // SAFETY: the image and its subscription stay on this thread
-            let image = unsafe { subscription.image_at_index(0) }.ok_or("live replay image is missing")?;
+            let image = subscription.image_at_index(0).ok_or("live replay image is missing")?;
             assert!(!image.is_end_of_stream());
             assert_eq!(
                 subscription.poll_fn(|_, _| panic!("empty recording produced a fragment"), 10)?,
@@ -2671,28 +2667,9 @@ mod tests {
         replay_deadline.store(i64::MAX, Ordering::SeqCst);
         let mut received = Vec::new();
         let deadline = Instant::now() + valgrind_timeout(10);
-        // A borrowed subscription cannot poll, so poll the native one directly
-        unsafe extern "C-unwind" fn collect(
-            clientd: *mut std::os::raw::c_void,
-            buffer: *const u8,
-            length: usize,
-            _header: *mut aeron_header_t,
-        ) {
-            // SAFETY: clientd is the `received` vector, and C passes a valid fragment
-            unsafe { (*clientd.cast::<Vec<Vec<u8>>>()).push(std::slice::from_raw_parts(buffer, length).to_vec()) };
-        }
         while received.len() < expected.len() {
             invoker_archive.do_work()?;
-            // SAFETY: this thread alone polls the replay subscription, which stays open here
-            let polled = unsafe {
-                aeron_subscription_poll(
-                    subscription.0.get_inner(),
-                    Some(collect),
-                    (&mut received as *mut Vec<Vec<u8>>).cast(),
-                    10,
-                )
-            };
-            assert!(polled >= 0, "replay subscription poll failed");
+            subscription.0.poll_fn(|buffer, _| received.push(buffer.to_vec()), 10)?;
             assert!(Instant::now() < deadline, "invoker replay did not deliver all messages");
             sleep(Duration::from_millis(1));
         }

@@ -466,8 +466,7 @@ fn consume(
     let mut idle = BusySpinIdleStrategy::new();
     while shared.running.load(Relaxed) {
         let Some(image) = image.as_ref() else {
-            // SAFETY: the image and its subscription stay on this thread
-            image = unsafe { subscription.image_by_session_id(session) };
+            image = subscription.image_by_session_id(session);
             idle.idle(0);
             continue;
         };

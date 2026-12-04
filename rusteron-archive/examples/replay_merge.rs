@@ -104,20 +104,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Handlers::NONE,
         Duration::from_secs(5),
     )?;
-    // SAFETY: the subscription stays on this thread and is never polled inside a merge poll
-    let replay_merge = unsafe {
-        AeronArchiveReplayMerge::new(
-            &subscription,
-            archive,
-            &cformat!("aeron:udp?session-id={session_id}"),
-            c"aeron:udp?endpoint=localhost:0", // replay destination (ephemeral)
-            &cformat!("aeron:udp?endpoint=localhost:{live_port}|control={control_endpoint}"),
-            recording_id,
-            0, // start position: from the beginning
-            Aeron::epoch_clock(),
-            10_000, // merge progress timeout ms
-        )?
-    };
+    let replay_merge = AeronArchiveReplayMerge::new(
+        &subscription,
+        archive,
+        &cformat!("aeron:udp?session-id={session_id}"),
+        c"aeron:udp?endpoint=localhost:0", // replay destination (ephemeral)
+        &cformat!("aeron:udp?endpoint=localhost:{live_port}|control={control_endpoint}"),
+        recording_id,
+        0, // start position: from the beginning
+        Aeron::epoch_clock(),
+        10_000, // merge progress timeout ms
+    )?;
 
     let mut received = 0u64;
     let deadline = Instant::now() + Duration::from_secs(60);

@@ -77,7 +77,7 @@ fn replay_merge_takes_the_archive() {}
 /// ```
 fn replay_merge_keeps_the_subscription_on_its_thread() {}
 
-/// ```compile_fail,E0308
+/// ```compile_fail,E0599
 /// # use rusteron_archive::*;
 /// fn check(subscription: &AeronSubscription, archive: AeronArchive) -> Result<AeronArchiveReplayMerge, AeronCError> {
 ///     let merge = AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;

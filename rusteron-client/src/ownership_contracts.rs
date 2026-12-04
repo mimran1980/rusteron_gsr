@@ -473,7 +473,7 @@ fn retained_image_stays_on_its_thread() {}
 
 /// The image derefs to the borrowed form, which has no `Clone`, so no owner leaves the borrow.
 ///
-/// ```compile_fail,E0308
+/// ```compile_fail,E0599
 /// # use rusteron_client::*;
 /// fn check(subscription: &AeronSubscription) -> Option<AeronImage> {
 ///     subscription.image_at_index(0).map(|image| (*image).clone())

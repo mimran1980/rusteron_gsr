@@ -99,17 +99,15 @@ pub const UNWIND_POLL_FNS: &[&str] = &[
     "aeron_archive_replay_merge_poll",
 ];
 
-/// Suffixes of native lifecycle calls (destroy, free, close). The owning handle already makes
-/// these calls, so a generated raw form bypasses Rust ownership and is `unsafe`
-const RAW_LIFECYCLE_SUFFIXES: &[&str] = &["_delete", "_destroy", "_free", "_unmap", "_close"];
+/// Suffixes of native lifecycle calls (destroy, free, close, release). The owning handle
+/// already makes these calls, so a generated raw form bypasses Rust ownership and is `unsafe`
+const RAW_LIFECYCLE_SUFFIXES: &[&str] = &["_delete", "_destroy", "_free", "_unmap", "_close", "_release"];
 
 /// Lifecycle calls the suffixes miss. Each has a safe form that tracks ownership, so the raw
 /// form is `unsafe`
 const RAW_LIFECYCLE_FNS: &[&str] = &[
     // the owned `AeronImage` retains on creation and releases on drop
     "aeron_subscription_image_retain",
-    "aeron_subscription_image_release",
-    "aeron_image_release",
     // `revoke_with_handler` checks for the last owning handle first
     "aeron_exclusive_publication_revoke",
     // the safe setter keeps the listener alive as long as the context
@@ -145,6 +143,12 @@ const CONDUCTOR_THREAD_FNS: &[&str] = &[
     "aeron_context_set_use_conductor_agent_invoker",
     "aeron_main_idle_strategy",
 ];
+
+/// Scalar fields of a live object (see [`CWrapper::runs_native_threads`]) that its threads
+/// write while it runs, found by reading Aeron C: the conductor assigns `next_receiver_id++`
+/// to each new receive endpoint. Every other field is written only before the object starts,
+/// and no structural rule can tell them apart
+const LIVE_SCALAR_FIELDS: &[(&str, &str)] = &[("aeron_driver_context_t", "next_receiver_id")];
 
 /// Safe methods that may run on the client conductor thread while another thread polls. Image
 /// callbacks lend their subscription and image to that thread (see
@@ -566,10 +570,16 @@ impl ReturnType {
     /// With `&AeronArchiveRecordingDescriptor` the compiler rejects `kept = Some(d)`, because the
     /// reference cannot outlive the callback. Copy out the fields you need instead, e.g.
     /// `d.recording_id` or `d.original_channel().to_owned()`
-    pub fn get_callback_arg_type(&self) -> TokenStream {
+    ///
+    /// A type that C lends to callbacks on the conductor thread comes in as [`Lent`] storage
+    /// (see [`lent_to_conductor_callbacks`])
+    pub fn get_callback_arg_type(&self, handlers: &[CHandler]) -> TokenStream {
         if let Some(wrapper) = self.callback_wrapper() {
             let class = format_ident!("{}", wrapper.class_name);
             let native = format_ident!("{}", wrapper.type_name);
+            if lent_to_conductor_callbacks(wrapper, handlers) {
+                return quote! { &#class<Lent<'_, #native>> };
+            }
             return quote! { &#class<Borrowed<#native>> };
         }
         self.get_new_return_type(false, false)
@@ -585,6 +595,9 @@ impl ReturnType {
         let class = parse_str::<Type>(&wrapper.class_name).expect("Invalid class name in wrapper");
         // SAFETY: Aeron supplies a live, non-null object for this callback.
         // Borrowed storage owns nothing, and the reference cannot escape the call.
+        if lent_to_conductor_callbacks(wrapper, handlers) {
+            return quote! { &#class::from_resource(unsafe { Lent::new(#arg as *mut _) }) };
+        }
         quote! { &unsafe { #class::from_ptr(#arg as *mut _) } }
     }
 
@@ -971,6 +984,23 @@ impl CWrapper {
                             .skip(1)
                             .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == self.type_name)
                     })
+            })
+    }
+
+    /// A value that a handle lent to the conductor thread can fill through one of its safe
+    /// methods, such as an image's constants
+    fn filled_by_lent_handle(&self, wrappers: &BTreeMap<String, CWrapper>, handlers: &[CHandler]) -> bool {
+        wrappers
+            .values()
+            .filter(|wrapper| lent_to_conductor_callbacks(wrapper, handlers))
+            .flat_map(|wrapper| &wrapper.methods)
+            .filter(|method| CONDUCTOR_THREAD_SAFE_FNS.contains(&method.fn_name.as_str()))
+            .any(|method| {
+                method
+                    .arguments
+                    .iter()
+                    .skip(1)
+                    .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == self.type_name)
             })
     }
 
@@ -1909,6 +1939,7 @@ impl CWrapper {
     fn generate_fields(
         &self,
         cwrappers: &BTreeMap<String, CWrapper>,
+        handlers: &[CHandler],
         ref_getters: &mut Vec<TokenStream>,
     ) -> Vec<TokenStream> {
         self.fields
@@ -1988,9 +2019,39 @@ impl CWrapper {
                         _owner: std::marker::PhantomData,
                     }) };
                 }
-                let copies_live_struct =
-                    Self::embeds_native_struct(&arg, cwrappers) && self.runs_native_threads(cwrappers);
+                let runs_native_threads = self.runs_native_threads(cwrappers);
+                let copies_live_struct = Self::embeds_native_struct(&arg, cwrappers) && runs_native_threads;
+                // C points such a field into another object's memory, such as the driver's
+                // counters or agent proxies, and neither keeps that object alive nor stops its
+                // threads using it. A live object it points to, such as the driver's context,
+                // outlives it and keeps its own getters' rules
+                let points_into_live_memory = runs_native_threads
+                    && rt
+                        .pointee_wrapper()
+                        .is_some_and(|child| !child.runs_native_threads(cwrappers));
+                let written_by_native_threads =
+                    LIVE_SCALAR_FIELDS.contains(&(self.type_name.as_str(), field_name.as_str()));
                 let (field_unsafety, field_safety_docs) = match return_type.to_string().as_str() {
+                    _ if points_into_live_memory => (
+                        quote! { unsafe },
+                        quote! {
+                            /// # Safety
+                            /// This follows a pointer into memory that the native object's threads
+                            /// use and that its owner frees, such as the driver's counters or an
+                            /// agent's command queue. Use the result only while that owner is
+                            /// open and no native thread uses the memory, such as before the
+                            /// driver starts.
+                        },
+                    ),
+                    _ if written_by_native_threads => (
+                        quote! { unsafe },
+                        quote! {
+                            /// # Safety
+                            /// The native object's own threads write this field while it runs.
+                            /// Read it only while no native thread uses the object, such as
+                            /// before the driver starts.
+                        },
+                    ),
                     _ if copies_live_struct => (
                         quote! { unsafe },
                         quote! {
@@ -2046,11 +2107,26 @@ impl CWrapper {
                     } else {
                         quote! {}
                     };
-                if let Some(child) = rt.pointee_wrapper().map(|w| format_ident!("{}", w.class_name)) {
+                if let Some(lent) = rt.pointee_wrapper().filter(|child| {
+                    lent_to_conductor_callbacks(child, handlers) && self.filled_by_lent_handle(cwrappers, handlers)
+                }) {
+                    // A lent handle can fill this value, such as a lent image its constants, so
+                    // the handle it points to may be on the conductor thread too
+                    let class = format_ident!("{}", lent.class_name);
+                    let native = format_ident!("{}", lent.type_name);
+                    return_type = quote! { #class<Lent<'_, #native>> };
+                    converter = quote! {
+                        // SAFETY: the value keeps the pointer it holds live while it is borrowed
+                        #class::from_resource(unsafe { Lent::new(self.get_inner_ref().#fn_name) })
+                    };
+                } else if let Some(child) = rt.pointee_wrapper().map(|w| format_ident!("{}", w.class_name)) {
                     return_type = quote! { Ref<'_, #child> };
                     converter = quote! { Ref::new(#converter) };
                     let panics = !Self::track_caller_if_panics(&[&converter]).is_empty();
-                    ref_getters.push(Self::ref_getter(&fn_name, &child, &[], false, panics));
+                    // An unsafe getter states its own contract; `Ref` reaches it through `Deref`
+                    if field_unsafety.is_empty() {
+                        ref_getters.push(Self::ref_getter(&fn_name, &child, &[], false, panics));
+                    }
                 }
 
                 let track_caller = Self::track_caller_if_panics(&[&converter]);
@@ -3085,7 +3161,7 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
             .iter()
             .map(|arg| {
                 let return_type = ReturnType::new(arg.clone(), bindings.wrappers.clone());
-                let type_name = return_type.get_callback_arg_type();
+                let type_name = return_type.get_callback_arg_type(&bindings.handlers);
                 if arg.is_single_mut_pointer() && arg.is_primitive() {
                     let owned_type: Type = parse_str(arg.base_type()).unwrap();
                     quote! { #owned_type }
@@ -3184,7 +3260,7 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
             }
 
             let return_type = ReturnType::new(arg.clone(), bindings.wrappers.clone());
-            let type_name = return_type.get_callback_arg_type();
+            let type_name = return_type.get_callback_arg_type(&bindings.handlers);
             let field_name = format_ident!("{}", name);
             if type_name.is_empty() {
                 None
@@ -3208,7 +3284,7 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
             }
 
             let return_type = ReturnType::new(arg.clone(), bindings.wrappers.clone());
-            let type_name = return_type.get_callback_arg_type();
+            let type_name = return_type.get_callback_arg_type(&bindings.handlers);
             let field_name = format_ident!("{}", name);
             if type_name.is_empty() {
                 None
@@ -3239,7 +3315,7 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
             }
 
             let return_type = ReturnType::new(arg.clone(), bindings.wrappers.clone());
-            let type_name = return_type.get_callback_arg_type();
+            let type_name = return_type.get_callback_arg_type(&bindings.handlers);
             if arg.is_single_mut_pointer() && arg.is_primitive() {
                 let owned_type: Type = parse_str(arg.base_type()).unwrap();
                 return Some(quote! { #owned_type });
@@ -3823,7 +3899,7 @@ pub fn generate_rust_code(
     let generated_methods = generated_methods.into_iter().map(|(tokens, _)| tokens).collect_vec();
     // Associated functions stay on the default handle so `Aeron::nano_clock()`
     // does not need a storage type argument. Receiver methods work on all storage,
-    // except those a borrowed handle could run on the conductor thread.
+    // except those that must not run on the conductor thread, which need `OwnerThread`.
     let method_impl: syn::ItemImpl =
         syn::parse2(quote! { impl Placeholder { #(#generated_methods)* } }).expect("generated methods");
     let (static_methods, methods): (Vec<_>, Vec<_>) = method_impl
@@ -4551,16 +4627,6 @@ pub fn generate_rust_code(
                         }
                     }
                 });
-            } else if wrapper.type_name == "aeron_counters_reader_t" {
-                additional_impls.push(quote! {
-                    impl #class_name {
-                        #[inline]
-                        pub fn addr_atomic(&self, counter_id: i32) -> &std::sync::atomic::AtomicI64 {
-                            assert!(counter_id >= 0 && counter_id <= self.max_counter_id(), "invalid counter id");
-                            unsafe { std::sync::atomic::AtomicI64::from_ptr(self.addr(counter_id)) }
-                        }
-                    }
-                });
             } else if wrapper.type_name == "aeron_publication_t" || wrapper.type_name == "aeron_exclusive_publication_t"
             {
                 additional_impls.push(quote! {
@@ -4618,7 +4684,7 @@ pub fn generate_rust_code(
         })
         .collect();
 
-    let fields = wrapper.generate_fields(&wrappers, &mut ref_getters);
+    let fields = wrapper.generate_fields(&wrappers, closure_handlers, &mut ref_getters);
     let debug_fields = generate_debug_fields(wrapper, wrappers, &fields, &methods);
     let ref_impl = if ref_getters.is_empty() {
         quote! {}
@@ -4798,6 +4864,16 @@ pub fn generate_rust_code(
         owner_storage.clone()
     };
     let ref_name = format_ident!("{}Ref", wrapper.class_name);
+    let lent_alias = if lent_to_conductor_callbacks(wrapper, closure_handlers) {
+        let lent_name = format_ident!("{}Lent", wrapper.class_name);
+        quote! {
+            /// Form lent to callbacks that run on the client conductor thread, and to values
+            /// read from it. It has only the methods that are safe there.
+            pub type #lent_name<'a> = #class_name<Lent<'a, #type_name>>;
+        }
+    } else {
+        quote! {}
+    };
 
     let lifecycle_helpers = if handle_is_archive_context(&wrapper.type_name) {
         quote! {
@@ -4880,6 +4956,7 @@ pub fn generate_rust_code(
 
         /// Non-owning form used in callbacks and lifetime-bound getters.
         pub type #ref_name = #class_name<Borrowed<#type_name>>;
+        #lent_alias
         impl<S: ResourceStorage<#type_name>> resource_sealed::Handle for #class_name<S> {}
         impl<S: ResourceStorage<#type_name>> ResourceHandle for #class_name<S> {
             type Native = #type_name;
@@ -4916,6 +4993,8 @@ pub fn generate_rust_code(
 
         impl #class_name<#owner_storage> {
             #(#constructor)*
+        }
+        impl<S: OwnerThread<#type_name>> #class_name<S> {
             #(#owner_thread_methods)*
         }
         impl #class_name {
@@ -5446,6 +5525,32 @@ mod tests {
         }
     }
 
+    /// Every native `*_release` drops a reference that an owner or the driver took
+    #[test]
+    fn release_calls_require_unsafe() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
+        let bindings = crate::parse_bindings(&path);
+        assert_safe(
+            &api_methods(&bindings, "aeron_publication_image_t"),
+            "receiver_release",
+            false,
+        );
+        assert_safe(&api_methods(&bindings, "aeron_image_t"), "release", false);
+    }
+
+    /// A renamed field would leave its getter safe without failing anything else
+    #[test]
+    fn live_scalar_fields_name_real_fields() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
+        let bindings = crate::parse_bindings(&path);
+        for (native, field) in LIVE_SCALAR_FIELDS {
+            assert!(
+                bindings.wrappers[*native].fields.iter().any(|arg| arg.name == *field),
+                "{native}.{field}"
+            );
+        }
+    }
+
     /// Generated methods kept off borrowed handles because they must not run on the conductor
     fn owner_thread_methods(bindings: &CBinding, native: &str) -> BTreeSet<String> {
         bindings.wrappers[native]
@@ -5556,6 +5661,24 @@ mod tests {
         assert_safe(&driver, "context", true);
         let context = api_methods(&bindings, "aeron_driver_context_t");
         assert_safe(&context, "conductor_command_queue", false);
+        // pointers into the driver, which frees them on close while the context lives on
+        for name in [
+            "counters_manager",
+            "system_counters",
+            "error_log",
+            "conductor_proxy",
+            "sender_proxy",
+            "receiver_proxy",
+            "native_resource_agent_proxy",
+            "cached_clock",
+            "sender_cached_clock",
+            "receiver_cached_clock",
+            "next_receiver_id",
+        ] {
+            assert_safe(&context, name, false);
+        }
+        // configuration that only setters write stays safe
+        assert_safe(&context, "threading_mode", true);
         // values that C neither allocates nor runs keep their safe copies
         let header = api_methods(&bindings, "aeron_header_values_t");
         assert_safe(&header, "frame", true);
