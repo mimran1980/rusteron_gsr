@@ -362,7 +362,7 @@ fn buffer_claim_frame_header_requires_unsafe() {}
 
 /// ```no_run
 /// # use rusteron_client::*;
-/// fn check(publication: &AeronPublication) -> Result<(), AeronOfferError> {
+/// fn check(publication: &AeronPublication) -> Result<(), Box<dyn std::error::Error>> {
 ///     let mut claim = AeronBufferClaim::default();
 ///     publication.try_claim(8, &claim)?;
 ///     // SAFETY: the claim succeeded and the publication is still open

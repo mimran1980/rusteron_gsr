@@ -635,8 +635,9 @@ unfinished. `data()` needs mutable access, so mutable slices cannot overlap. The
 lifetime adds no runtime cost.
 
 The low-level `AeronBufferClaim` API needs `unsafe` to construct claims from
-external buffers. `data()`, `commit()` and `abort()` are safe. As in Aeron Java
-and C++, the bytes stay valid only until the claim is committed or aborted. The same applies to
+external buffers. `data()`, `frame_header_mut()`, `commit()` and `abort()` are
+`unsafe` too: the claim keeps neither the term buffer nor its client alive. As in
+Aeron Java and C++, the bytes stay valid only until the claim is committed or aborted. The same applies to
 pointer-bearing wrappers such as `AeronMappedBuffer`. An unsafe constructor does
 not extend the backing buffer's lifetime.
 

@@ -1310,11 +1310,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     /// The claimed bytes, to write into. Empty before a successful `try_claim`
     ///
     /// # Safety
-    /// Write the bytes before `commit` or `abort` and while the publication is open. After that
-    /// they belong to the term buffer again. `AeronClaim` from `try_claim_owned` enforces this
-    /// at compile time
+    /// The claim is empty, or holds a successful `try_claim` that is not yet committed or
+    /// aborted, on a publication whose client is still open: the claim keeps neither alive.
+    /// No slice or header from another clone of this claim is in use. [`AeronClaim`] from
+    /// `try_claim_owned` checks all of this at compile time
     #[inline]
-    pub fn data(&mut self) -> &mut [u8] {
+    pub unsafe fn data(&mut self) -> &mut [u8] {
         if (unsafe { self.get_inner_ref() }).data.is_null() {
             return &mut [];
         }
@@ -1328,8 +1329,11 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
 
     /// The frame header of the claim, or `None` if the claim holds no buffer. Valid for as long
     /// as [`Self::data`]
+    ///
+    /// # Safety
+    /// As for [`Self::data`]
     #[inline]
-    pub fn frame_header_mut(&mut self) -> Option<&mut aeron_header_values_frame_t> {
+    pub unsafe fn frame_header_mut(&mut self) -> Option<&mut aeron_header_values_frame_t> {
         if (unsafe { self.get_inner_ref() }).frame_header.is_null() {
             return None;
         }

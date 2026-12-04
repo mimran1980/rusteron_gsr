@@ -4,6 +4,11 @@ Main changes, newest first, grouped by published crate version. Release-only
 commits, build logs, and changes later reverted or superseded are omitted.
 Early history predating the available release tags is grouped separately.
 
+## Unreleased
+
+- Soundness
+  - Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`. The claim keeps neither the term buffer nor its client alive, and a default claim holds null pointers. `try_claim_owned` stays safe: its `AeronClaim` borrows the publication.
+
 ## 0.3.5
 
 - Redact archive credentials in debug

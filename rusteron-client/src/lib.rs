@@ -2448,8 +2448,11 @@ mod tests {
                             AeronCError::from_code(result as i32)
                         );
                     } else {
-                        buffer.data().write_all(&msg).unwrap();
-                        buffer.commit().unwrap();
+                        // SAFETY: the claim succeeded and the publication is open
+                        unsafe {
+                            buffer.data().write_all(&msg).unwrap();
+                            buffer.commit().unwrap();
+                        }
                     }
                 }
                 info!("stopping publisher thread");
@@ -4681,8 +4684,10 @@ mod tests {
     #[test]
     fn a_buffer_claim_with_no_buffer_has_no_data_and_no_header() {
         let mut claim = AeronBufferClaim::new_zeroed_on_heap();
-        assert!(claim.data().is_empty());
-        assert!(claim.frame_header_mut().is_none());
+        // SAFETY: the claim is empty
+        assert!(unsafe { claim.data() }.is_empty());
+        // SAFETY: the claim is empty
+        assert!(unsafe { claim.frame_header_mut() }.is_none());
     }
 
     /// A reserved value set on a claim reaches the subscriber

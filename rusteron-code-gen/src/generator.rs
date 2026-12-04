@@ -149,6 +149,8 @@ struct MethodUnsafety {
     c_takes_ownership: bool,
     output_has_pointers: bool,
     raw_lifecycle: bool,
+    /// A method of an output slot (see [`CWrapper::is_output_slot`])
+    follows_slot_pointers: bool,
 }
 
 impl MethodUnsafety {
@@ -193,12 +195,16 @@ impl MethodUnsafety {
                         if path.path.segments.last().is_some_and(|segment|
                             callback_aliases.contains(&segment.ident.to_string()))))
             });
+        let follows_slot_pointers = wrappers
+            .get(type_name)
+            .is_some_and(|wrapper| wrapper.is_output_slot(wrappers));
         Self {
             raw_pointer_args,
             raw_callback_args,
             c_takes_ownership,
             output_has_pointers,
             raw_lifecycle,
+            follows_slot_pointers,
         }
     }
 
@@ -208,6 +214,7 @@ impl MethodUnsafety {
             || self.c_takes_ownership
             || self.output_has_pointers
             || self.raw_lifecycle
+            || self.follows_slot_pointers
     }
 
     fn docs(&self) -> Vec<TokenStream> {
@@ -231,6 +238,10 @@ impl MethodUnsafety {
             (
                 self.raw_lifecycle,
                 "This bypasses Rust ownership. Keep all retained pointers valid until native cleanup. Initializers require exclusive access and must not overwrite live native state or invalidate borrowed views. After raw removal or deletion, prevent all further access and Rust cleanup through every alias. Prefer the owning handle's constructor, close or cancel method.",
+            ),
+            (
+                self.follows_slot_pointers,
+                "C follows the pointers stored in this struct, which keeps nothing alive. They must come from a successful native call, such as `try_claim`, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer the lifetime-bound form, such as `try_claim_owned`.",
             ),
         ];
         reasons
@@ -885,6 +896,32 @@ impl CWrapper {
                 .fields
                 .iter()
                 .all(|field| field.is_c_string_any() || !self.field_borrows_native_storage(field, wrappers))
+    }
+
+    /// A plain struct that callers allocate empty for another handle's native call to fill,
+    /// such as the buffer claim `try_claim` writes. Zeroed storage is a valid output slot. Its
+    /// own methods take nothing but the struct, so they act on the pointers that call stored,
+    /// which Rust cannot tie to the filling handle: those methods are `unsafe`. A struct with
+    /// methods that take more, such as a mapped file's `map_*`, fills itself and is not a slot
+    pub(crate) fn is_output_slot(&self, wrappers: &BTreeMap<String, CWrapper>) -> bool {
+        !self.opaque
+            && !self.methods.is_empty()
+            && self.methods.iter().all(|method| method.arguments.len() == 1)
+            && self
+                .fields
+                .iter()
+                .all(|field| self.native_types.facts(&field.as_type()).zero_valid == Some(true))
+            && self.borrows_native_storage(wrappers)
+            && wrappers.values().any(|other| {
+                other.type_name != self.type_name
+                    && other.methods.iter().any(|method| {
+                        method
+                            .arguments
+                            .iter()
+                            .skip(1)
+                            .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == self.type_name)
+                    })
+            })
     }
 
     fn has_invalid_zero(&self) -> bool {
@@ -2158,7 +2195,7 @@ impl CWrapper {
         if no_constructor {
             let type_name = format_ident!("{}", self.type_name);
             let (zeroed_unsafety, zeroed_safety_docs) =
-                if !self.zeroed_is_valid(wrappers) && self.type_name != "aeron_buffer_claim_t" {
+                if !self.zeroed_is_valid(wrappers) && !self.is_output_slot(wrappers) {
                     (
                         quote! { unsafe },
                         quote! {
@@ -2496,7 +2533,7 @@ impl CWrapper {
             });
         }
 
-        if self.has_default_method() && (self.zeroed_is_valid(wrappers) || self.type_name == "aeron_buffer_claim_t") {
+        if self.has_default_method() && (self.zeroed_is_valid(wrappers) || self.is_output_slot(wrappers)) {
             tests.push(quote! {
                 #[test]
                 #[file_serial(global)]
@@ -4486,7 +4523,7 @@ pub fn generate_rust_code(
                 }
             };
 
-            let default_value = if wrapper.zeroed_is_valid(wrappers) || wrapper.type_name == "aeron_buffer_claim_t" {
+            let default_value = if wrapper.zeroed_is_valid(wrappers) || wrapper.is_output_slot(wrappers) {
                 quote! {
                     impl Default for #class_name<CResource<#type_name>> {
                         fn default() -> Self {
@@ -5199,7 +5236,7 @@ mod tests {
     }
 
     #[test]
-    fn claim_finishers_and_conductor_thread_calls_require_unsafe() {
+    fn claim_finishers_require_unsafe() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/client.rs");
         let bindings = crate::parse_bindings(&path);
         let claim = api_methods(&bindings, "aeron_buffer_claim_t");
@@ -5209,6 +5246,29 @@ mod tests {
         for name in ["new_zeroed_on_heap", "new_zeroed_on_stack", "length", "frame_header"] {
             assert_safe(&claim, name, true);
         }
+    }
+
+    /// A new output slot needs its methods and zeroed constructors reviewed, so any change
+    /// to this list fails here first
+    #[test]
+    fn only_the_buffer_claim_is_an_output_slot() {
+        for file in ["client", "archive", "media-driver"] {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{file}.rs"));
+            let bindings = crate::parse_bindings(&path);
+            let slots = bindings
+                .wrappers
+                .values()
+                .filter(|wrapper| wrapper.is_output_slot(&bindings.wrappers))
+                .map(|wrapper| wrapper.type_name.as_str())
+                .collect_vec();
+            assert_eq!(slots, ["aeron_buffer_claim_t"], "{file}");
+        }
+    }
+
+    #[test]
+    fn conductor_thread_calls_require_unsafe() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/client.rs");
+        let bindings = crate::parse_bindings(&path);
         assert_safe(
             &api_methods(&bindings, "aeron_context_t"),
             "set_use_conductor_agent_invoker",
