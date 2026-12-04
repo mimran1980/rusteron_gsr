@@ -458,9 +458,10 @@ impl AeronContext {
 /// Use it for repeated queries
 impl AeronCnc {
     /// Open the CnC file, run `handler`, then close it. Accepts `&CStr` so `c""`
-    /// literals work directly
+    /// literals work directly. The handle is lent as `&`, so it cannot leave the call, even by
+    /// swapping it with another read's handle
     #[inline]
-    pub fn read(aeron_dir: &std::ffi::CStr, mut handler: impl FnMut(&mut AeronCncRef)) -> Result<(), AeronCError> {
+    pub fn read(aeron_dir: &std::ffi::CStr, mut handler: impl FnMut(&AeronCncRef)) -> Result<(), AeronCError> {
         let cnc = ManagedCResource::initialise(move |cnc| unsafe { aeron_cnc_init(cnc, aeron_dir.as_ptr(), 0) })?;
         // Close on unwind too, so a panicking handler does not leak the mapped file
         struct CloseOnDrop(*mut aeron_cnc_t);
@@ -470,8 +471,8 @@ impl AeronCnc {
             }
         }
         let _close = CloseOnDrop(cnc);
-        let mut cnc = unsafe { AeronCnc::from_ptr(cnc) };
-        handler(&mut cnc);
+        let cnc = unsafe { AeronCnc::from_ptr(cnc) };
+        handler(&cnc);
         Ok(())
     }
 

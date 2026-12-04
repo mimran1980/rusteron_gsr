@@ -8,6 +8,7 @@ Early history predating the available release tags is grouped separately.
 
 - Soundness
   - Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`. The claim keeps neither the term buffer nor its client alive, and a default claim holds null pointers. `try_claim_owned` stays safe: its `AeronClaim` borrows the publication.
+  - Breaking: `AeronCnc::read` lends `&AeronCncRef` instead of `&mut AeronCncRef`, so a handle cannot be swapped into an outer read and used after its own read closes the file. Closures without a type annotation need no change.
 
 ## 0.3.5
 
