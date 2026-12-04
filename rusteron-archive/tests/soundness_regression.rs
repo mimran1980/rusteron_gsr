@@ -14,13 +14,12 @@ fn retained_archive_context_survives_close_and_final_clone_drop() -> Result<(), 
         Aeron::nano_clock()
     ));
     let request = testing::find_unused_udp_port(19000).ok_or("request port")?;
-    let response = testing::find_unused_udp_port(request + 1).ok_or("response port")?;
-    let events = testing::find_unused_udp_port(response + 1).ok_or("events port")?;
+    let events = testing::find_unused_udp_port(request + 1).ok_or("events port")?;
     let driver = testing::EmbeddedArchiveMediaDriverProcess::start(
         root.join("driver").to_str().unwrap(),
         root.join("archive").to_str().unwrap(),
         &format!("aeron:udp?endpoint=localhost:{request}"),
-        &format!("aeron:udp?endpoint=localhost:{response}"),
+        "aeron:udp?endpoint=localhost:0",
         &format!("aeron:udp?endpoint=localhost:{events}"),
     )?;
     let (ready, client) = driver.archive_connect()?;
@@ -100,7 +99,7 @@ fn deleting_one_proxy_clone_keeps_the_other_usable() {
     let driver = rusteron_media_driver::testing::EmbeddedDriver::launch().unwrap();
     let client = Aeron::connect_dir(driver.dir()).unwrap();
     let publication = client
-        .add_exclusive_publication(c"aeron:ipc", 87123, Duration::from_secs(5))
+        .add_exclusive_publication(c"aeron:ipc?term-length=64k", 87123, Duration::from_secs(5))
         .unwrap();
     let context = AeronArchiveContext::new().unwrap();
     context.set_aeron(&client).unwrap();

@@ -1,3 +1,4 @@
+
 type aeron_client_registering_resource_t = aeron_client_registering_resource_stct;
 unsafe impl NativeResource for addrinfo {
     type Policy = LocalResource;
@@ -1845,6 +1846,12 @@ pub enum Media {
     Udp,
 }
 impl Media {
+    pub const fn as_c_str(&self) -> &'static std::ffi::CStr {
+        match self {
+            Media::Ipc => c"ipc",
+            Media::Udp => c"udp",
+        }
+    }
     pub const fn as_str(&self) -> &'static str {
         match self {
             Media::Ipc => "ipc",
@@ -1862,6 +1869,13 @@ pub enum ControlMode {
     Response,
 }
 impl ControlMode {
+    pub const fn as_c_str(&self) -> &'static std::ffi::CStr {
+        match self {
+            ControlMode::Manual => c"manual",
+            ControlMode::Dynamic => c"dynamic",
+            ControlMode::Response => c"response",
+        }
+    }
     pub const fn as_str(&self) -> &'static str {
         match self {
             ControlMode::Manual => "manual",
@@ -2060,7 +2074,7 @@ pub trait IdleStrategy {
     #[doc = " Reset accumulated backoff state after a productive period. Default: no-op."]
     fn reset(&mut self) {}
 }
-#[doc = " Spin with a CPU pause hint. Lowest latency, pins a core. (Aeron `BusySpinIdleStrategy`.)"]
+#[doc = " Spin with a CPU pause hint. Never sleeps or yields, and does not pin a core"]
 pub struct BusySpinIdleStrategy;
 impl BusySpinIdleStrategy {
     pub const fn new() -> Self {
@@ -10512,7 +10526,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_error_handler<AeronErrorHandlerHandlerImpl: AeronErrorHandlerCallback + Send + 'static>(
         &self,
         handler: Option<AeronErrorHandlerHandlerImpl>,
@@ -10605,7 +10619,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_publication_error_frame_handler<
         AeronPublicationErrorFrameHandlerHandlerImpl: AeronPublicationErrorFrameHandlerCallback + Send + 'static,
     >(
@@ -10705,7 +10719,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_on_new_publication<AeronNewPublicationHandlerImpl: AeronNewPublicationCallback + Send + 'static>(
         &self,
         handler: Option<AeronNewPublicationHandlerImpl>,
@@ -10798,7 +10812,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_on_new_exclusive_publication<
         AeronNewPublicationHandlerImpl: AeronNewPublicationCallback + Send + 'static,
     >(
@@ -10893,7 +10907,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_on_new_subscription<AeronNewSubscriptionHandlerImpl: AeronNewSubscriptionCallback + Send + 'static>(
         &self,
         handler: Option<AeronNewSubscriptionHandlerImpl>,
@@ -10986,7 +11000,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_on_available_counter<
         AeronAvailableCounterHandlerImpl: AeronAvailableCounterCallback + Send + 'static,
     >(
@@ -11081,7 +11095,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_on_unavailable_counter<
         AeronUnavailableCounterHandlerImpl: AeronUnavailableCounterCallback + Send + 'static,
     >(
@@ -11178,7 +11192,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_on_close_client<AeronCloseClientHandlerImpl: AeronCloseClientCallback + Send + 'static>(
         &self,
         handler: Option<AeronCloseClientHandlerImpl>,
@@ -11312,7 +11326,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_agent_on_start_function<AeronAgentStartFuncHandlerImpl: AeronAgentStartFuncCallback + Send + 'static>(
         &self,
         value: Option<AeronAgentStartFuncHandlerImpl>,
@@ -12922,11 +12936,9 @@ impl AeronCounter {
     }
 }
 impl AeronCounter {
-    #[doc = r" Like [`Self::close`], but notifies `on_close_complete` when the close"]
-    #[doc = r" finishes. The handler must outlive the notification (keep your"]
-    #[doc = r" `Handler` alive until it has fired). C calls it later from the conductor,"]
-    #[doc = r" so it needs a retained `SharedHandler`; it runs once at shutdown, off the"]
-    #[doc = r" hot path"]
+    #[doc = r" Like [`Self::close`], but calls `on_close_complete` from the conductor once"]
+    #[doc = r" the close finishes. Returns an error unless this is the last owning handle."]
+    #[doc = r" The client keeps the `SharedHandler` alive until it has fired"]
     pub fn close_with_handler<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         self,
         on_close_complete: Option<&SharedHandler<AeronNotificationHandlerImpl>>,
@@ -15066,6 +15078,42 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
             #[cfg(feature = "log-c-bindings")]
             log::info!("  -> err_code = {:?}, result = {:?}", err_code, mut_result);
             Ok(mut_result)
+        }
+    }
+    #[inline]
+    #[doc = "# Safety"]
+    #[doc = "This bypasses Rust ownership. Keep all retained pointers valid until native cleanup. Initializers require exclusive access and must not overwrite live native state or invalidate borrowed views. After raw removal or deletion, prevent all further access and Rust cleanup through every alias. Prefer the owning handle's constructor, close or cancel method."]
+    pub unsafe fn init(&self, metadata_buffer: &mut [u8], values_buffer: &mut [u8]) -> Result<i32, AeronCError> {
+        unsafe {
+            #[cfg(feature = "log-c-bindings")]
+            log::info!(
+                "{}({})",
+                stringify!(aeron_counters_reader_init),
+                [
+                    concat!("reader", ": ", stringify!(*mut aeron_counters_reader_t)).to_string(),
+                    format!(
+                        "{}: {} (len={})",
+                        "metadata_buffer",
+                        stringify!(*mut u8),
+                        metadata_buffer.len()
+                    )
+                ]
+                .join(", ")
+            );
+            let result = aeron_counters_reader_init(
+                self.get_inner(),
+                metadata_buffer.as_ptr() as *mut _,
+                metadata_buffer.len() as _,
+                values_buffer.as_ptr() as *mut _,
+                values_buffer.len() as _,
+            );
+            #[cfg(feature = "log-c-bindings")]
+            log::info!("  -> {:?}", result);
+            if result < 0 {
+                return Err(AeronCError::from_code(result));
+            } else {
+                return Ok(result);
+            }
         }
     }
     #[doc = r" Borrow this handle without cloning its owner."]
@@ -26823,7 +26871,7 @@ impl<S: ResourceStorage<aeron_driver_context_t>> AeronDriverContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_agent_on_start_function<AeronAgentStartFuncHandlerImpl: AeronAgentStartFuncCallback + Send + 'static>(
         &self,
         value: Option<AeronAgentStartFuncHandlerImpl>,
@@ -27133,7 +27181,7 @@ impl<S: ResourceStorage<aeron_driver_context_t>> AeronDriverContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_driver_termination_validator<
         AeronDriverTerminationValidatorFuncHandlerImpl: AeronDriverTerminationValidatorFuncCallback + Send + 'static,
     >(
@@ -27233,7 +27281,7 @@ impl<S: ResourceStorage<aeron_driver_context_t>> AeronDriverContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_driver_termination_hook<
         AeronDriverTerminationHookFuncHandlerImpl: AeronDriverTerminationHookFuncCallback + Send + 'static,
     >(
@@ -30151,7 +30199,7 @@ impl<S: ResourceStorage<aeron_driver_context_t>> AeronDriverContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_send_channel_loss_supplier<
         AeronSendChannelLossSupplierFuncHandlerImpl: AeronSendChannelLossSupplierFuncCallback + Send + 'static,
     >(
@@ -30219,7 +30267,7 @@ impl<S: ResourceStorage<aeron_driver_context_t>> AeronDriverContext<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn set_receive_channel_loss_supplier<
         AeronReceiveChannelLossSupplierFuncHandlerImpl: AeronReceiveChannelLossSupplierFuncCallback + Send + 'static,
     >(
@@ -35509,6 +35557,7 @@ impl<S: ResourceStorage<aeron_driver_receiver_t>> AeronDriverReceiver<S> {
         session_id: i32,
         stream_id: i32,
         control_addr: &SockaddrStorage,
+        is_periodic: bool,
     ) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
@@ -35521,7 +35570,8 @@ impl<S: ResourceStorage<aeron_driver_receiver_t>> AeronDriverReceiver<S> {
                     concat!("destination", ": ", stringify!(*mut aeron_receive_destination_t)).to_string(),
                     format!("{} = {:?}", "session_id", session_id),
                     format!("{} = {:?}", "stream_id", stream_id),
-                    concat!("control_addr", ": ", stringify!(*mut sockaddr_storage)).to_string()
+                    concat!("control_addr", ": ", stringify!(*mut sockaddr_storage)).to_string(),
+                    format!("{} = {:?}", "is_periodic", is_periodic)
                 ]
                 .join(", ")
             );
@@ -35532,6 +35582,7 @@ impl<S: ResourceStorage<aeron_driver_receiver_t>> AeronDriverReceiver<S> {
                 session_id.into(),
                 stream_id.into(),
                 control_addr.get_inner(),
+                is_periodic.into(),
             );
             #[cfg(feature = "log-c-bindings")]
             log::info!("  -> {:?}", result);
@@ -40517,7 +40568,7 @@ impl<S: ResourceStorage<aeron_exclusive_publication_t>> AeronExclusivePublicatio
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub unsafe fn revoke<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         &self,
         on_close_complete: Option<AeronNotificationHandlerImpl>,
@@ -40715,11 +40766,9 @@ impl AeronExclusivePublication {
     }
 }
 impl AeronExclusivePublication {
-    #[doc = r" Like [`Self::close`], but notifies `on_close_complete` when the close"]
-    #[doc = r" finishes. The handler must outlive the notification (keep your"]
-    #[doc = r" `Handler` alive until it has fired). C calls it later from the conductor,"]
-    #[doc = r" so it needs a retained `SharedHandler`; it runs once at shutdown, off the"]
-    #[doc = r" hot path"]
+    #[doc = r" Like [`Self::close`], but calls `on_close_complete` from the conductor once"]
+    #[doc = r" the close finishes. Returns an error unless this is the last owning handle."]
+    #[doc = r" The client keeps the `SharedHandler` alive until it has fired"]
     pub fn close_with_handler<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         self,
         on_close_complete: Option<&SharedHandler<AeronNotificationHandlerImpl>>,
@@ -54104,11 +54153,6 @@ impl<S: ResourceStorage<aeron_network_publication_t>> AeronNetworkPublication<S>
     }
     #[inline]
     #[must_use]
-    pub fn short_sends_counter(&self) -> *mut i64 {
-        unsafe { self.get_inner_ref() }.short_sends_counter
-    }
-    #[inline]
-    #[must_use]
     pub fn heartbeats_sent_counter(&self) -> *mut i64 {
         unsafe { self.get_inner_ref() }.heartbeats_sent_counter
     }
@@ -59809,11 +59853,6 @@ impl<S: ResourceStorage<aeron_publication_image_t>> AeronPublicationImage<S> {
     }
     #[inline]
     #[must_use]
-    pub fn status_messages_sent_counter(&self) -> *mut i64 {
-        unsafe { self.get_inner_ref() }.status_messages_sent_counter
-    }
-    #[inline]
-    #[must_use]
     pub fn nak_messages_sent_counter(&self) -> *mut i64 {
         unsafe { self.get_inner_ref() }.nak_messages_sent_counter
     }
@@ -61023,11 +61062,9 @@ impl AeronPublication {
     }
 }
 impl AeronPublication {
-    #[doc = r" Like [`Self::close`], but notifies `on_close_complete` when the close"]
-    #[doc = r" finishes. The handler must outlive the notification (keep your"]
-    #[doc = r" `Handler` alive until it has fired). C calls it later from the conductor,"]
-    #[doc = r" so it needs a retained `SharedHandler`; it runs once at shutdown, off the"]
-    #[doc = r" hot path"]
+    #[doc = r" Like [`Self::close`], but calls `on_close_complete` from the conductor once"]
+    #[doc = r" the close finishes. Returns an error unless this is the last owning handle."]
+    #[doc = r" The client keeps the `SharedHandler` alive until it has fired"]
     pub fn close_with_handler<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         self,
         on_close_complete: Option<&SharedHandler<AeronNotificationHandlerImpl>>,
@@ -62151,11 +62188,6 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     }
     #[inline]
     #[must_use]
-    pub fn short_sends_counter(&self) -> *mut i64 {
-        unsafe { self.get_inner_ref() }.short_sends_counter
-    }
-    #[inline]
-    #[must_use]
     pub fn possible_ttl_asymmetry_counter(&self) -> *mut i64 {
         unsafe { self.get_inner_ref() }.possible_ttl_asymmetry_counter
     }
@@ -62163,6 +62195,11 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     #[must_use]
     pub fn errors_frames_sent_counter(&self) -> *mut i64 {
         unsafe { self.get_inner_ref() }.errors_frames_sent_counter
+    }
+    #[inline]
+    #[must_use]
+    pub fn status_messages_sent_counter(&self) -> *mut i64 {
+        unsafe { self.get_inner_ref() }.status_messages_sent_counter
     }
     #[inline]
     #[must_use]
@@ -66307,7 +66344,7 @@ impl<S: ResourceStorage<aeron_retransmit_handler_t>> AeronRetransmitHandler<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn on_nak<AeronRetransmitHandlerResendFuncHandlerImpl: AeronRetransmitHandlerResendFuncCallback + 'static>(
         &self,
         term_id: i32,
@@ -66393,7 +66430,7 @@ impl<S: ResourceStorage<aeron_retransmit_handler_t>> AeronRetransmitHandler<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub fn process_timeouts<
         AeronRetransmitHandlerResendFuncHandlerImpl: AeronRetransmitHandlerResendFuncCallback + 'static,
     >(
@@ -73428,11 +73465,9 @@ impl AeronSubscription {
     }
 }
 impl AeronSubscription {
-    #[doc = r" Like [`Self::close`], but notifies `on_close_complete` when the close"]
-    #[doc = r" finishes. The handler must outlive the notification (keep your"]
-    #[doc = r" `Handler` alive until it has fired). C calls it later from the conductor,"]
-    #[doc = r" so it needs a retained `SharedHandler`; it runs once at shutdown, off the"]
-    #[doc = r" hot path"]
+    #[doc = r" Like [`Self::close`], but calls `on_close_complete` from the conductor once"]
+    #[doc = r" the close finishes. Returns an error unless this is the last owning handle."]
+    #[doc = r" The client keeps the `SharedHandler` alive until it has fired"]
     pub fn close_with_handler<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         self,
         on_close_complete: Option<&SharedHandler<AeronNotificationHandlerImpl>>,
@@ -76902,7 +76937,7 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub unsafe fn async_remove_publication<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         &self,
         registration_id: i64,
@@ -77014,7 +77049,7 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub unsafe fn async_remove_exclusive_publication<
         AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static,
     >(
@@ -77125,7 +77160,7 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub unsafe fn async_remove_subscription<
         AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static,
     >(
@@ -77264,7 +77299,7 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = "An owned wrapper keeps the callback alive until C cleanup finishes."]
     #[doc = "A borrowed wrapper returns an error before changing C, because it cannot keep a callback alive."]
     #[doc = "Dropping the handler does not unregister the callback."]
-    #[doc = "Returns the [`Handler`] so you can access its state. You can pass a closure with a matching signature."]
+    #[doc = "Returns the [`SharedHandler`] so you can access its state. You can pass a closure with a matching signature."]
     pub unsafe fn async_remove_counter<AeronNotificationHandlerImpl: AeronNotificationCallback + Send + 'static>(
         &self,
         registration_id: i64,
@@ -77319,195 +77354,6 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
                 return Err(AeronCError::from_code(result));
             } else {
                 return Ok(on_complete);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Add a handler to be called when a new counter becomes available."]
-    #[doc = ""]
-    #[doc = " NOTE: This function blocks until the handler is added by the client conductor thread."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `pair` holding the handler to call and a clientd to pass when called."]
-    #[doc = " \n# Return\n 0 for success and -1 for error"]
-    pub fn add_available_counter_handler(&self, pair: &AeronAvailableCounterPair) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_add_available_counter_handler),
-                [
-                    concat!("client", ": ", stringify!(*mut aeron_t)).to_string(),
-                    concat!("pair", ": ", stringify!(*mut aeron_on_available_counter_pair_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_add_available_counter_handler(self.get_inner(), pair.get_inner());
-            if result >= 0 {
-                if let Some(__inner) = self.inner.as_owned() {
-                    __inner.add_handle_dependency(pair);
-                }
-            }
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Remove a previously added handler to be called when a new counter becomes available."]
-    #[doc = ""]
-    #[doc = " NOTE: This function blocks until the handler is removed by the client conductor thread."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `pair` holding the handler to call and a clientd to pass when called."]
-    #[doc = " \n# Return\n 0 for success and -1 for error"]
-    pub fn remove_available_counter_handler(&self, pair: &AeronAvailableCounterPair) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_remove_available_counter_handler),
-                [
-                    concat!("client", ": ", stringify!(*mut aeron_t)).to_string(),
-                    concat!("pair", ": ", stringify!(*mut aeron_on_available_counter_pair_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_remove_available_counter_handler(self.get_inner(), pair.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Add a handler to be called when a new counter becomes unavailable or goes away."]
-    #[doc = ""]
-    #[doc = " NOTE: This function blocks until the handler is added by the client conductor thread."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `pair` holding the handler to call and a clientd to pass when called."]
-    #[doc = " \n# Return\n 0 for success and -1 for error"]
-    pub fn add_unavailable_counter_handler(&self, pair: &AeronUnavailableCounterPair) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_add_unavailable_counter_handler),
-                [
-                    concat!("client", ": ", stringify!(*mut aeron_t)).to_string(),
-                    concat!("pair", ": ", stringify!(*mut aeron_on_unavailable_counter_pair_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_add_unavailable_counter_handler(self.get_inner(), pair.get_inner());
-            if result >= 0 {
-                if let Some(__inner) = self.inner.as_owned() {
-                    __inner.add_handle_dependency(pair);
-                }
-            }
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Remove a previously added handler to be called when a new counter becomes unavailable or goes away."]
-    #[doc = ""]
-    #[doc = " NOTE: This function blocks until the handler is removed by the client conductor thread."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `pair` holding the handler to call and a clientd to pass when called."]
-    #[doc = " \n# Return\n 0 for success and -1 for error"]
-    pub fn remove_unavailable_counter_handler(&self, pair: &AeronUnavailableCounterPair) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_remove_unavailable_counter_handler),
-                [
-                    concat!("client", ": ", stringify!(*mut aeron_t)).to_string(),
-                    concat!("pair", ": ", stringify!(*mut aeron_on_unavailable_counter_pair_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_remove_unavailable_counter_handler(self.get_inner(), pair.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Add a handler to be called when client is closed."]
-    #[doc = ""]
-    #[doc = " NOTE: This function blocks until the handler is added by the client conductor thread."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `pair` holding the handler to call and a clientd to pass when called."]
-    #[doc = " \n# Return\n 0 for success and -1 for error"]
-    pub fn add_close_handler(&self, pair: &AeronCloseClientPair) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_add_close_handler),
-                [
-                    concat!("client", ": ", stringify!(*mut aeron_t)).to_string(),
-                    concat!("pair", ": ", stringify!(*mut aeron_on_close_client_pair_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_add_close_handler(self.get_inner(), pair.get_inner());
-            if result >= 0 {
-                if let Some(__inner) = self.inner.as_owned() {
-                    __inner.add_handle_dependency(pair);
-                }
-            }
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
-            }
-        }
-    }
-    #[inline]
-    #[doc = "Remove a previously added handler to be called when client is closed."]
-    #[doc = ""]
-    #[doc = " NOTE: This function blocks until the handler is removed by the client conductor thread."]
-    #[doc = ""]
-    #[doc = "# Parameters\n \n - `pair` holding the handler to call and a clientd to pass when called."]
-    #[doc = " \n# Return\n 0 for success and -1 for error"]
-    pub fn remove_close_handler(&self, pair: &AeronCloseClientPair) -> Result<i32, AeronCError> {
-        unsafe {
-            #[cfg(feature = "log-c-bindings")]
-            log::info!(
-                "{}({})",
-                stringify!(aeron_remove_close_handler),
-                [
-                    concat!("client", ": ", stringify!(*mut aeron_t)).to_string(),
-                    concat!("pair", ": ", stringify!(*mut aeron_on_close_client_pair_t)).to_string()
-                ]
-                .join(", ")
-            );
-            let result = aeron_remove_close_handler(self.get_inner(), pair.get_inner());
-            #[cfg(feature = "log-c-bindings")]
-            log::info!("  -> {:?}", result);
-            if result < 0 {
-                return Err(AeronCError::from_code(result));
-            } else {
-                return Ok(result);
             }
         }
     }
@@ -82599,7 +82445,7 @@ impl AeronUriStringBuilder {
     pub fn reliable(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_UDP_CHANNEL_RELIABLE_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_UDP_CHANNEL_TTL_KEY`."]
@@ -82634,7 +82480,7 @@ impl AeronUriStringBuilder {
     pub fn control_mode(&self, value: ControlMode) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_UDP_CHANNEL_CONTROL_MODE_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, value.as_str())?;
+        self.put(key, value.as_c_str())?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_INITIAL_TERM_ID_KEY`."]
@@ -82694,21 +82540,21 @@ impl AeronUriStringBuilder {
     pub fn sparse_term(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_SPARSE_TERM_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_EOS_KEY`."]
     pub fn eos(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_EOS_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_TETHER_KEY`."]
     pub fn tether(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_TETHER_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_TAGS_KEY`."]
@@ -82729,14 +82575,14 @@ impl AeronUriStringBuilder {
     pub fn group(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_GROUP_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_REJOIN_KEY`."]
     pub fn rejoin(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_REJOIN_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_FC_KEY`."]
@@ -82764,14 +82610,14 @@ impl AeronUriStringBuilder {
     pub fn spies_simulate_connection(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_SPIES_SIMULATE_CONNECTION_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_ATS_KEY`."]
     pub fn ats(&self, value: bool) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_ATS_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, if value { "true" } else { "false" })?;
+        self.put(key, if value { c"true" } else { c"false" })?;
         Ok(self)
     }
     #[doc = "Set the URI parameter named by `AERON_URI_SOCKET_SNDBUF_KEY`."]
@@ -82906,7 +82752,7 @@ impl AeronUriStringBuilder {
     pub fn media(&self, value: Media) -> Result<&Self, AeronCError> {
         let key = std::ffi::CStr::from_bytes_until_nul(AERON_URI_STRING_BUILDER_MEDIA_KEY)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))?;
-        self.put_str(key, value.as_str())?;
+        self.put(key, value.as_c_str())?;
         Ok(self)
     }
 }
@@ -105025,3 +104871,4 @@ unsafe extern "C" fn aeron_term_gap_scanner_on_gap_detected_func_t_callback_for_
         closure(term_id.into(), term_offset.into(), length.into())
     })
 }
+

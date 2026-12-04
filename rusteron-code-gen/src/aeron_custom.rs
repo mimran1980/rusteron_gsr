@@ -1,3 +1,156 @@
+impl<S: ResourceStorage<aeron_t>> Aeron<S> {
+    #[inline]
+    unsafe fn update_client_handler<H: ResourceHandleExt>(
+        &self,
+        pair: &H,
+        retain: bool,
+        name: &str,
+        call: unsafe extern "C" fn(*mut aeron_t, *mut H::Native) -> i32,
+    ) -> Result<i32, AeronCError>
+    where
+        SharedResource: AcceptDependency<ResourceRef<ManagedCResource<H::Native>>>,
+    {
+        if retain {
+            let owner = self
+                .inner
+                .as_owned()
+                .ok_or_else(|| AeronCError::with_message(-1, "callback registration requires an owning client"))?;
+            // A failed add can still be queued in C. Retain before submitting it.
+            owner.add_handle_dependency(pair);
+        }
+        // SAFETY: the caller passes the matching Aeron C function for `H::Native`. Aeron C can
+        // still read a dead stack command after a conductor timeout; see the public methods
+        let result = unsafe { call(self.get_inner(), pair.resource().get()) };
+        #[cfg(feature = "log-c-bindings")]
+        log::info!(
+            "{name}({:p}, {:p}) -> {result}",
+            self.get_inner(),
+            pair.resource().get()
+        );
+        if result < 0 {
+            Err(AeronCError::from_code(result))
+        } else {
+            Ok(result)
+        }
+    }
+
+    /// Adds a handler for available counters.
+    /// The client retains the handler until cleanup, including when C returns an error.
+    ///
+    /// Known Aeron C hazard: outside invoker mode, a conductor timeout leaves a pointer
+    /// to a stack command queued. Do not call this from a client callback, and prefer
+    /// invoker mode if the conductor can stall for longer than the driver timeout
+    #[inline]
+    pub fn add_available_counter_handler(&self, pair: &AeronAvailableCounterPair) -> Result<i32, AeronCError> {
+        // SAFETY: `call` is the matching Aeron C function. The timeout hazard is documented above
+        unsafe {
+            self.update_client_handler(
+                pair,
+                true,
+                stringify!(aeron_add_available_counter_handler),
+                aeron_add_available_counter_handler,
+            )
+        }
+    }
+
+    /// Removes a handler for available counters.
+    /// Removal keeps Rust's retained handler alive until client cleanup.
+    ///
+    /// Known Aeron C hazard: outside invoker mode, a conductor timeout leaves a pointer
+    /// to a stack command queued. Do not call this from a client callback, and prefer
+    /// invoker mode if the conductor can stall for longer than the driver timeout
+    #[inline]
+    pub fn remove_available_counter_handler(
+        &self,
+        pair: &AeronAvailableCounterPair,
+    ) -> Result<i32, AeronCError> {
+        // SAFETY: `call` is the matching Aeron C function. The timeout hazard is documented above
+        unsafe {
+            self.update_client_handler(
+                pair,
+                false,
+                stringify!(aeron_remove_available_counter_handler),
+                aeron_remove_available_counter_handler,
+            )
+        }
+    }
+
+    /// Adds a handler for unavailable counters.
+    /// The client retains the handler until cleanup, including when C returns an error.
+    ///
+    /// Known Aeron C hazard: outside invoker mode, a conductor timeout leaves a pointer
+    /// to a stack command queued. Do not call this from a client callback, and prefer
+    /// invoker mode if the conductor can stall for longer than the driver timeout
+    #[inline]
+    pub fn add_unavailable_counter_handler(
+        &self,
+        pair: &AeronUnavailableCounterPair,
+    ) -> Result<i32, AeronCError> {
+        // SAFETY: `call` is the matching Aeron C function. The timeout hazard is documented above
+        unsafe {
+            self.update_client_handler(
+                pair,
+                true,
+                stringify!(aeron_add_unavailable_counter_handler),
+                aeron_add_unavailable_counter_handler,
+            )
+        }
+    }
+
+    /// Removes a handler for unavailable counters.
+    /// Removal keeps Rust's retained handler alive until client cleanup.
+    ///
+    /// Known Aeron C hazard: outside invoker mode, a conductor timeout leaves a pointer
+    /// to a stack command queued. Do not call this from a client callback, and prefer
+    /// invoker mode if the conductor can stall for longer than the driver timeout
+    #[inline]
+    pub fn remove_unavailable_counter_handler(
+        &self,
+        pair: &AeronUnavailableCounterPair,
+    ) -> Result<i32, AeronCError> {
+        // SAFETY: `call` is the matching Aeron C function. The timeout hazard is documented above
+        unsafe {
+            self.update_client_handler(
+                pair,
+                false,
+                stringify!(aeron_remove_unavailable_counter_handler),
+                aeron_remove_unavailable_counter_handler,
+            )
+        }
+    }
+
+    /// Adds a handler for client close.
+    /// The client retains the handler until cleanup, including when C returns an error.
+    ///
+    /// Known Aeron C hazard: outside invoker mode, a conductor timeout leaves a pointer
+    /// to a stack command queued. Do not call this from a client callback, and prefer
+    /// invoker mode if the conductor can stall for longer than the driver timeout
+    #[inline]
+    pub fn add_close_handler(&self, pair: &AeronCloseClientPair) -> Result<i32, AeronCError> {
+        // SAFETY: `call` is the matching Aeron C function. The timeout hazard is documented above
+        unsafe { self.update_client_handler(pair, true, stringify!(aeron_add_close_handler), aeron_add_close_handler) }
+    }
+
+    /// Removes a handler for client close.
+    /// Removal keeps Rust's retained handler alive until client cleanup.
+    ///
+    /// Known Aeron C hazard: outside invoker mode, a conductor timeout leaves a pointer
+    /// to a stack command queued. Do not call this from a client callback, and prefer
+    /// invoker mode if the conductor can stall for longer than the driver timeout
+    #[inline]
+    pub fn remove_close_handler(&self, pair: &AeronCloseClientPair) -> Result<i32, AeronCError> {
+        // SAFETY: `call` is the matching Aeron C function. The timeout hazard is documented above
+        unsafe {
+            self.update_client_handler(
+                pair,
+                false,
+                stringify!(aeron_remove_close_handler),
+                aeron_remove_close_handler,
+            )
+        }
+    }
+}
+
 // code here is included in all modules and extends generated classes
 pub static AERON_IPC_STREAM: &std::ffi::CStr = c"aeron:ipc";
 
@@ -163,11 +316,12 @@ pub enum AeronIdleStrategyKind {
     Sleeping,
     /// Yield the OS thread when idle (`"yield"`).
     Yielding,
-    /// Busy-spin (`"spin"`). Lowest latency, pins a core.
+    /// Busy-spin (`"spin"`). Never sleeps or yields, and does not pin a core
     BusySpin,
     /// Never back off (`"noop"`).
     NoOp,
-    /// Spin, then yield, then park with exponential backoff (`"backoff"`). This is the default.
+    /// Spin, then yield, then park with exponential backoff (`"backoff"`).
+    /// The media driver's default. The client conductor defaults to `sleep-ns`
     Backoff,
 }
 
@@ -225,6 +379,8 @@ impl Aeron {
     /// `dir` is the media driver directory (`None` uses the aeron default). For tuned
     /// setups with custom error handlers, driver timeout or idle strategy, build the
     /// [`AeronContext`] yourself and use [`Aeron::new`].
+    /// Aeron's default error handler exits the process on a fatal error. To recover
+    /// instead, install your own handler on the context
     pub fn connect(dir: Option<&str>) -> Result<Aeron, AeronCError> {
         let ctx = AeronContext::new()?;
         if let Some(dir) = dir {
@@ -286,42 +442,23 @@ impl AeronContext {
 /// The CnC file contains:
 /// - **Counters**: stream positions, recording positions, liveness indicators,
 ///   and application-defined counters.
-/// - **Error log**: a ring-buffer of recent driver/client errors.
-/// - **Loss reporter**: observed packet-loss entries.
+/// - **Error log**: distinct driver errors with observation counts and timestamps.
 /// - **To-driver / to-clients** command buffers.
 ///
 /// `AeronCnc` is a read-only view of the CnC file. Use it to inspect driver
-/// state, dump counters, or read the error log (the upstream `aeron_stat`,
-/// `error_stat`, and `loss_stat` tools all do this).
+/// state, dump counters, or read the error log. Loss reports are in the separate
+/// `loss-report.dat` file, read with `loss_reporter_read`
 ///
 /// # Two access patterns
 ///
-/// **Scoped read** (zero allocation, preferred for one-shot queries):
-/// ```ignore
-/// AeronCnc::read(&cformat!("{}", driver_ctx.get_dir()), |cnc| {
-///     cnc.counters_reader().foreach_counter_fn(|value, id, _type_id, _key, label| {
-///         println!("{id}: {label} = {value}");
-///     });
-/// })?;
-/// ```
-/// Opens the CnC file, runs the closure, closes. The resource wrapper lives on
-/// the stack and is freed immediately after.
+/// [`Self::read`] opens the CnC file, runs a closure, then closes it. Use it for
+/// one-shot queries
 ///
-/// **Owned handle** (for repeated polling, e.g. a stats dashboard):
-/// ```ignore
-/// let cnc = AeronCnc::open(&cformat!("{}", driver_ctx.get_dir()))?;
-/// loop {
-///     let heartbeat = cnc.to_driver_heartbeat();
-///     // ... poll counters, error log, etc. ...
-///     sleep(Duration::from_secs(1));
-/// }
-/// // closed on drop
-/// ```
+/// [`Self::open`] returns an owning handle that keeps the file mapped until drop.
+/// Use it for repeated queries
 impl AeronCnc {
-    /// Open the CnC file, run `handler`, close. **Zero heap allocation** for the
-    /// resource wrapper (the C struct is stack-borrowed). Preferred for one-shot
-    /// reads (dump counters, print the error log). Accepts `&CStr` so `c""`
-    /// literals work directly.
+    /// Open the CnC file, run `handler`, then close it. Accepts `&CStr` so `c""`
+    /// literals work directly
     #[inline]
     pub fn read(aeron_dir: &std::ffi::CStr, mut handler: impl FnMut(&mut AeronCncRef)) -> Result<(), AeronCError> {
         let cnc = ManagedCResource::initialise(move |cnc| unsafe { aeron_cnc_init(cnc, aeron_dir.as_ptr(), 0) })?;
@@ -928,14 +1065,50 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     ///
     /// The type ids are the bindgen'd `AERON_COUNTER_*_TYPE_ID` constants; the key layout
     /// is type-specific (see `aeron_counters.h`). Mirrors Java's `CountersReader` lookups.
-    pub fn find_by_type_id(&self, type_id: i32, mut predicate: impl FnMut(&[u8]) -> bool) -> Option<i32> {
-        let mut found = None;
-        self.foreach_counter_fn(|_value, id, counter_type_id, key, _label| {
-            if found.is_none() && counter_type_id == type_id && predicate(key) {
-                found = Some(id);
+    pub fn find_by_type_id<F: FnMut(&[u8]) -> bool>(&self, type_id: i32, predicate: F) -> Option<i32> {
+        struct Search<F> {
+            type_id: i32,
+            predicate: F,
+            found: Option<i32>,
+        }
+        unsafe extern "C" fn visit<F: FnMut(&[u8]) -> bool>(
+            _value: i64,
+            id: i32,
+            type_id: i32,
+            key: *const u8,
+            key_length: usize,
+            _label: *const std::os::raw::c_char,
+            _label_length: usize,
+            clientd: *mut std::os::raw::c_void,
+        ) {
+            // SAFETY: the synchronous native scan borrows the search and each key.
+            let search = unsafe { &mut *clientd.cast::<Search<F>>() };
+            if search.found.is_none() && search.type_id == type_id {
+                catch_panic((), || {
+                    let key = if key.is_null() {
+                        &[]
+                    } else {
+                        unsafe { std::slice::from_raw_parts(key, key_length) }
+                    };
+                    if (search.predicate)(key) {
+                        search.found = Some(id);
+                    }
+                });
             }
-        });
-        found
+        }
+        let mut search = Search {
+            type_id,
+            predicate,
+            found: None,
+        };
+        #[cfg(feature = "log-c-bindings")]
+        log::info!("aeron_counters_reader_foreach_counter()");
+        // SAFETY: C retains neither the callback state nor its key slices.
+        unsafe {
+            aeron_counters_reader_foreach_counter(self.get_inner(), Some(visit::<F>), (&raw mut search).cast());
+        }
+        resume_caught_panic();
+        search.found
     }
 
     /// Find the first counter of `type_id` keyed by `registration_id`, the layout used by
@@ -2193,7 +2366,8 @@ owned_assembler!(
     /// Polling and changing callback state require an exclusive borrow. No reference
     /// count, mutex or runtime callback borrow check is needed while polling.
     /// The callback may borrow local state. This assembler stays on its thread and
-    /// cannot be cloned
+    /// cannot be cloned. It allocates a buffer per fragmented session and grows it
+    /// for larger messages
     ///
     /// Use [`Self::handler`] and [`Self::handler_mut`] to access callback state
     /// between calls to [`Self::poll`]. Use [`AeronImageFragmentAssembler`] when polling one image
@@ -2210,7 +2384,8 @@ owned_assembler!(
     /// Use this when the callback needs to return `CONTINUE`, `ABORT`, `BREAK`, or
     /// `COMMIT`. Like [`FragmentAssembler`], it can borrow local state, requires an
     /// exclusive borrow while polling, and has no lock or reference count on the
-    /// polling path. Use [`Self::handler_mut`] to change callback state between polls.
+    /// polling path. Its reassembly buffers grow for larger messages. Use
+    /// [`Self::handler_mut`] to change callback state between polls
     ControlledFragmentAssembler, aeron_controlled_fragment_assembler_t, AeronControlledFragmentHandlerCallback,
     handle_aeron_controlled_fragment_handler -> aeron_controlled_fragment_handler_action_t,
     aeron_controlled_fragment_assembler_create, aeron_controlled_fragment_assembler_delete,
@@ -2223,9 +2398,9 @@ owned_assembler!(
     /// A fragment assembler for a single image, such as one from
     /// [`AeronSubscription::image_at_index`], that owns its callback.
     ///
-    /// Unlike [`FragmentAssembler`] it keeps one buffer, allocated in [`Self::new`], so a
-    /// fragmented message needs no session lookup or allocation while polling. Feed it fragments
-    /// from one session only
+    /// Unlike [`FragmentAssembler`], it keeps one buffer, allocated in [`Self::new`],
+    /// and needs no session lookup. The buffer grows for larger messages. Feed it
+    /// fragments from one session only
     AeronImageFragmentAssembler, aeron_image_fragment_assembler_t, AeronFragmentHandlerCallback,
     handle_aeron_fragment_handler -> (),
     aeron_image_fragment_assembler_create, aeron_image_fragment_assembler_delete,
