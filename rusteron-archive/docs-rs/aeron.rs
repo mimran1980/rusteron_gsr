@@ -3274,6 +3274,7 @@ impl<S: ResourceStorage<aeron_archive_context_t>> core::fmt::Debug for AeronArch
             .field("control_mtu_length", &self.control_mtu_length())
             .field("control_term_buffer_sparse", &self.control_term_buffer_sparse())
             .field("owns_idle_strategy", &self.owns_idle_strategy())
+            .field("credentials_supplier", &self.credentials_supplier())
             .field("get_aeron_directory_name", &unsafe { self.get_aeron_directory_name() })
             .field("get_control_request_channel", &unsafe {
                 self.get_control_request_channel()
@@ -3544,11 +3545,7 @@ impl<S: ResourceStorage<aeron_archive_context_t>> AeronArchiveContext<S> {
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn credentials_supplier(
+    pub fn credentials_supplier(
         &self,
     ) -> AeronArchiveCredentialsSupplier<ScopedInline<'_, aeron_archive_credentials_supplier_t>> {
         AeronArchiveCredentialsSupplier::from_resource(ScopedInline {
@@ -4824,6 +4821,12 @@ impl<S: ResourceStorage<aeron_archive_context_t>> From<&AeronArchiveContext<S>> 
     #[inline]
     fn from(value: &AeronArchiveContext<S>) -> Self {
         value.get_inner()
+    }
+}
+impl<S: ResourceStorage<aeron_archive_context_t>> From<AeronArchiveContext<S>> for aeron_archive_context_t {
+    #[inline]
+    fn from(value: AeronArchiveContext<S>) -> Self {
+        unsafe { *value.get_inner().clone() }
     }
 }
 impl<S: ResourceStorage<aeron_archive_context_t>> AeronArchiveContext<S> {
@@ -8776,6 +8779,12 @@ impl<S: ResourceStorage<aeron_archive_proxy_t>> From<&AeronArchiveProxy<S>> for 
     #[inline]
     fn from(value: &AeronArchiveProxy<S>) -> Self {
         value.get_inner()
+    }
+}
+impl<S: ResourceStorage<aeron_archive_proxy_t>> From<AeronArchiveProxy<S>> for aeron_archive_proxy_t {
+    #[inline]
+    fn from(value: AeronArchiveProxy<S>) -> Self {
+        unsafe { *value.get_inner().clone() }
     }
 }
 unsafe impl NativeResource for aeron_archive_recording_descriptor_poller_t {

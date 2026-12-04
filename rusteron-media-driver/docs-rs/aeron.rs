@@ -62024,6 +62024,17 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> core::fmt::Debug for 
         }
         f.debug_struct(stringify!(AeronReceiveChannelEndpoint))
             .field("inner", &self.inner)
+            .field("dispatcher", &self.dispatcher())
+            .field("stream_id_to_refcnt_map", &self.stream_id_to_refcnt_map())
+            .field(
+                "stream_and_session_id_to_refcnt_map",
+                &self.stream_and_session_id_to_refcnt_map(),
+            )
+            .field(
+                "response_stream_id_to_refcnt_map",
+                &self.response_stream_id_to_refcnt_map(),
+            )
+            .field("channel_status", &self.channel_status())
             .field("receiver_id", &self.receiver_id())
             .field("has_receiver_released", &self.has_receiver_released())
             .finish()
@@ -62088,11 +62099,7 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn dispatcher(&self) -> AeronDataPacketDispatcher<ScopedInline<'_, aeron_data_packet_dispatcher_t>> {
+    pub fn dispatcher(&self) -> AeronDataPacketDispatcher<ScopedInline<'_, aeron_data_packet_dispatcher_t>> {
         AeronDataPacketDispatcher::from_resource(ScopedInline {
             value: Inline::new(unsafe { self.get_inner_ref() }.dispatcher),
             _owner: std::marker::PhantomData,
@@ -62100,11 +62107,7 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn stream_id_to_refcnt_map(&self) -> AeronInt64CounterMap<ScopedInline<'_, aeron_int64_counter_map_t>> {
+    pub fn stream_id_to_refcnt_map(&self) -> AeronInt64CounterMap<ScopedInline<'_, aeron_int64_counter_map_t>> {
         AeronInt64CounterMap::from_resource(ScopedInline {
             value: Inline::new(unsafe { self.get_inner_ref() }.stream_id_to_refcnt_map),
             _owner: std::marker::PhantomData,
@@ -62112,11 +62115,7 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn stream_and_session_id_to_refcnt_map(
+    pub fn stream_and_session_id_to_refcnt_map(
         &self,
     ) -> AeronInt64CounterMap<ScopedInline<'_, aeron_int64_counter_map_t>> {
         AeronInt64CounterMap::from_resource(ScopedInline {
@@ -62126,11 +62125,7 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn response_stream_id_to_refcnt_map(
+    pub fn response_stream_id_to_refcnt_map(
         &self,
     ) -> AeronInt64CounterMap<ScopedInline<'_, aeron_int64_counter_map_t>> {
         AeronInt64CounterMap::from_resource(ScopedInline {
@@ -62140,11 +62135,7 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> AeronReceiveChannelEn
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn channel_status(&self) -> AeronAtomicCounter<Inline<aeron_atomic_counter_t>> {
+    pub fn channel_status(&self) -> AeronAtomicCounter<Inline<aeron_atomic_counter_t>> {
         unsafe { AeronAtomicCounter::from_native(unsafe { self.get_inner_ref() }.channel_status) }
     }
     #[inline]
@@ -63276,6 +63267,14 @@ impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> From<&AeronReceiveCha
         value.get_inner()
     }
 }
+impl<S: ResourceStorage<aeron_receive_channel_endpoint_t>> From<AeronReceiveChannelEndpoint<S>>
+    for aeron_receive_channel_endpoint_t
+{
+    #[inline]
+    fn from(value: AeronReceiveChannelEndpoint<S>) -> Self {
+        unsafe { *value.get_inner().clone() }
+    }
+}
 impl AeronReceiveChannelEndpoint {
     #[doc = r" Releases this handle. Native cleanup waits for the last owning clone"]
     #[doc = r" when the resource can be retained by another handle."]
@@ -63586,6 +63585,9 @@ impl<S: ResourceStorage<aeron_receive_destination_t>> core::fmt::Debug for Aeron
         }
         f.debug_struct(stringify!(AeronReceiveDestination))
             .field("inner", &self.inner)
+            .field("local_sockaddr_indicator", &self.local_sockaddr_indicator())
+            .field("current_control_addr", &self.current_control_addr())
+            .field("bind_addr", &self.bind_addr())
             .field("so_rcvbuf", &self.so_rcvbuf())
             .field("has_control_addr", &self.has_control_addr())
             .field("time_of_last_activity_ns", &self.time_of_last_activity_ns())
@@ -63673,29 +63675,17 @@ impl<S: ResourceStorage<aeron_receive_destination_t>> AeronReceiveDestination<S>
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn local_sockaddr_indicator(&self) -> AeronAtomicCounter<Inline<aeron_atomic_counter_t>> {
+    pub fn local_sockaddr_indicator(&self) -> AeronAtomicCounter<Inline<aeron_atomic_counter_t>> {
         unsafe { AeronAtomicCounter::from_native(unsafe { self.get_inner_ref() }.local_sockaddr_indicator) }
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn current_control_addr(&self) -> SockaddrStorage<Inline<sockaddr_storage>> {
+    pub fn current_control_addr(&self) -> SockaddrStorage<Inline<sockaddr_storage>> {
         unsafe { SockaddrStorage::from_native(unsafe { self.get_inner_ref() }.current_control_addr) }
     }
     #[inline]
     #[must_use]
-    #[doc = r" # Safety"]
-    #[doc = r" This copies a struct that the native object's own threads may be"]
-    #[doc = r" changing, such as an agent or a command queue. Call it only while no"]
-    #[doc = r" native thread uses the object, such as before the driver starts."]
-    pub unsafe fn bind_addr(&self) -> SockaddrStorage<Inline<sockaddr_storage>> {
+    pub fn bind_addr(&self) -> SockaddrStorage<Inline<sockaddr_storage>> {
         unsafe { SockaddrStorage::from_native(unsafe { self.get_inner_ref() }.bind_addr) }
     }
     #[inline]
@@ -63822,6 +63812,12 @@ impl<S: ResourceStorage<aeron_receive_destination_t>> From<&AeronReceiveDestinat
     #[inline]
     fn from(value: &AeronReceiveDestination<S>) -> Self {
         value.get_inner()
+    }
+}
+impl<S: ResourceStorage<aeron_receive_destination_t>> From<AeronReceiveDestination<S>> for aeron_receive_destination_t {
+    #[inline]
+    fn from(value: AeronReceiveDestination<S>) -> Self {
+        unsafe { *value.get_inner().clone() }
     }
 }
 unsafe impl NativeResource for aeron_reject_image_command_t {

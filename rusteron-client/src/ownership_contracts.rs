@@ -483,6 +483,34 @@ fn borrowed_subscription_cannot_move_the_image_list() {}
 /// ```
 fn borrowed_subscription_cannot_walk_images() {}
 
+/// `status` reads `is_connected`, so it needs the owning handle too.
+///
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscriptionRef) { subscription.status(); }
+/// ```
+fn borrowed_subscription_has_no_status() {}
+
+/// Assemblers poll through the source, so they take the owning handle.
+///
+/// ```compile_fail,E0308
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscriptionRef) -> Result<(), AeronCError> {
+///     AeronFragmentClosureAssembler::new()?.poll(subscription, |_, _| {}, 1)?;
+///     Ok(())
+/// }
+/// ```
+fn assembler_cannot_poll_a_borrowed_subscription() {}
+
+/// ```compile_fail,E0308
+/// # use rusteron_client::*;
+/// fn check(image: &AeronImageRef) -> Result<(), AeronCError> {
+///     AeronImageFragmentAssembler::new(|_: &[u8], _: &AeronHeader| {})?.poll(image, 1)?;
+///     Ok(())
+/// }
+/// ```
+fn image_assembler_cannot_poll_a_borrowed_image() {}
+
 /// ```compile_fail,E0599
 /// # use rusteron_client::*;
 /// fn check(image: &AeronImageRef) { let _ = image.poll_fn(|_, _| {}, 1); }
@@ -511,7 +539,9 @@ fn image_callback_cannot_poll_its_image() {}
 /// # use rusteron_client::*;
 /// fn check(subscription: &AeronSubscription, image: &AeronImage) -> Result<(), AeronCError> {
 ///     subscription.poll_fn(|_, _| {}, 1)?;
-///     let _ = (subscription.is_connected(), subscription.image_count()?);
+///     AeronFragmentClosureAssembler::new()?.poll(subscription, |_, _| {}, 1)?;
+///     AeronImageFragmentAssembler::new(|_: &[u8], _: &AeronHeader| {})?.poll(image, 1)?;
+///     let _ = (subscription.is_connected(), subscription.image_count()?, subscription.status());
 ///     subscription.for_each_image(|_| {});
 ///     image.poll_fn(|_, _| {}, 1)?;
 ///     let _ = image.position();

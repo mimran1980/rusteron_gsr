@@ -975,11 +975,36 @@ impl CWrapper {
     }
 
     /// A live object that C allocates and closes, such as the client, the driver or a context,
-    /// rather than a value. Its native threads may change its fields at any time
+    /// rather than a value
     pub(crate) fn is_native_object(&self) -> bool {
-        self.methods.iter().any(|method| {
+        self.native_constructors().next().is_some()
+    }
+
+    fn native_constructors(&self) -> impl Iterator<Item = &Method> {
+        self.methods.iter().filter(|method| {
             method.arguments.iter().any(Arg::is_double_mut_pointer) && self.find_close_method(method).is_some()
         })
+    }
+
+    /// A native object whose `start` runs agent threads, such as the client or the driver, or
+    /// the context its constructor takes. Those threads change its fields while it runs
+    pub(crate) fn runs_native_threads(&self, wrappers: &BTreeMap<String, CWrapper>) -> bool {
+        let starts = |wrapper: &CWrapper| {
+            wrapper
+                .methods
+                .iter()
+                .any(|method| method.struct_method_name == "start")
+                && wrapper.is_native_object()
+        };
+        starts(self)
+            || wrappers.values().filter(|wrapper| starts(wrapper)).any(|wrapper| {
+                wrapper.native_constructors().any(|method| {
+                    method
+                        .arguments
+                        .iter()
+                        .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == self.type_name)
+                })
+            })
     }
 
     /// A field embedding a native struct, or an array of them, such as the driver's agents or
@@ -1963,7 +1988,8 @@ impl CWrapper {
                         _owner: std::marker::PhantomData,
                     }) };
                 }
-                let copies_live_struct = self.is_native_object() && Self::embeds_native_struct(&arg, cwrappers);
+                let copies_live_struct =
+                    Self::embeds_native_struct(&arg, cwrappers) && self.runs_native_threads(cwrappers);
                 let (field_unsafety, field_safety_docs) = match return_type.to_string().as_str() {
                     _ if copies_live_struct => (
                         quote! { unsafe },
@@ -4722,7 +4748,7 @@ pub fn generate_rust_code(
     };
 
     // A live object's native threads may be writing it while a by-value copy reads it
-    let copy_out_impl = if wrapper.opaque || wrapper.is_native_object() {
+    let copy_out_impl = if wrapper.opaque || wrapper.runs_native_threads(wrappers) {
         quote! {}
     } else {
         quote! {
@@ -5501,6 +5527,26 @@ mod tests {
     /// The driver's agents and a driver context's queues change under the driver's threads
     #[test]
     fn live_struct_copies_require_unsafe() {
+        for (file, expected) in [
+            ("client.rs", vec!["aeron_context_t", "aeron_t"]),
+            ("archive.rs", vec!["aeron_context_t", "aeron_t"]),
+            (
+                "media-driver.rs",
+                vec!["aeron_context_t", "aeron_driver_context_t", "aeron_driver_t", "aeron_t"],
+            ),
+        ] {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("bindings")
+                .join(file);
+            let bindings = crate::parse_bindings(&path);
+            let running = bindings
+                .wrappers
+                .values()
+                .filter(|wrapper| wrapper.runs_native_threads(&bindings.wrappers))
+                .map(|wrapper| wrapper.type_name.as_str())
+                .collect_vec();
+            assert_eq!(running, expected, "{file}");
+        }
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
         let bindings = crate::parse_bindings(&path);
         let driver = api_methods(&bindings, "aeron_driver_t");
@@ -5513,6 +5559,14 @@ mod tests {
         // values that C neither allocates nor runs keep their safe copies
         let header = api_methods(&bindings, "aeron_header_values_t");
         assert_safe(&header, "frame", true);
+        // the archive client runs no threads of its own, so its context is not live
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/archive.rs");
+        let bindings = crate::parse_bindings(&path);
+        assert_safe(
+            &api_methods(&bindings, "aeron_archive_context_t"),
+            "credentials_supplier",
+            true,
+        );
     }
 
     #[test]
