@@ -57,9 +57,23 @@ Do all of these on one thread, or behind your own lock:
 - changing handlers
 - closing resources, including dropping the last owning handle
 
-`Aeron` is still `Send + Sync` in this mode, so the compiler does not catch a
-violation. Offers on regular publications are safe from any thread. If several
+`Aeron` is still `Send + Sync` in this mode, so the compiler cannot catch a
+violation. `set_use_conductor_agent_invoker` is therefore `unsafe`: the call is your
+promise to follow these rules. `main_idle_strategy` is `unsafe` too, and is only for
+agent-invoker mode: otherwise the background conductor thread uses the same idle
+strategy state. Offers on regular publications are safe from any thread. If several
 threads need to add or close resources, use the background conductor instead.
+
+```rust,ignore
+// SAFETY: this thread drives the conductor and makes every add and close
+unsafe { context.set_use_conductor_agent_invoker(true)? };
+let client = Aeron::new(&context)?;
+loop {
+    let work = client.main_do_work()?;
+    // SAFETY: agent-invoker mode, on the thread that calls main_do_work
+    unsafe { client.main_idle_strategy(work) };
+}
+```
 
 <a id="nested-polls"></a>
 

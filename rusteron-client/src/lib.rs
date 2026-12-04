@@ -1080,7 +1080,8 @@ mod tests {
             rusteron_media_driver::AeronDriver::launch_embedded(media_driver_ctx.clone(), false);
 
         let ctx = AeronContext::new()?;
-        ctx.set_use_conductor_agent_invoker(true)?;
+        // SAFETY: this test thread alone drives the conductor and adds and closes resources
+        unsafe { ctx.set_use_conductor_agent_invoker(true)? };
         // SAFETY: this expression consumes the text before any context mutation
         ctx.set_dir(&unsafe { media_driver_ctx.get_dir() }.into_c_string())?;
         let aeron = Aeron::new(&ctx)?;
@@ -6335,7 +6336,8 @@ mod tests {
 
         let ctx = AeronContext::new().unwrap();
         ctx.set_dir(&driver.dir().into_c_string()).unwrap();
-        ctx.set_use_conductor_agent_invoker(true).unwrap();
+        // SAFETY: this test thread alone drives the conductor and adds and closes resources
+        unsafe { ctx.set_use_conductor_agent_invoker(true) }.unwrap();
         let error_handler = SharedHandler::new_shared(TestErrorCount::default());
         ctx.set_error_handler(Some(error_handler.clone())).unwrap();
 
@@ -6443,7 +6445,8 @@ mod tests {
         let driver = rusteron_media_driver::testing::EmbeddedDriver::launch()?;
         let ctx = AeronContext::new()?;
         ctx.set_dir(&driver.dir().into_c_string())?;
-        ctx.set_use_conductor_agent_invoker(true)?;
+        // SAFETY: this test thread alone drives the conductor and adds and closes resources
+        unsafe { ctx.set_use_conductor_agent_invoker(true)? };
         let aeron = Aeron::new(&ctx)?;
         aeron.start()?;
 

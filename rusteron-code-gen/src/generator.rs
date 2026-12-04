@@ -133,6 +133,15 @@ const IGNORED_NATIVE_POINTERS: &[&str] = &[
     "aeron_driver_termination_validator_default_deny",
 ];
 
+/// Calls with a threading contract `Aeron: Send + Sync` cannot check. In agent-invoker mode
+/// Aeron C runs conductor work inline on every thread that adds, closes or drives the client
+/// (`invoker_mode` in `aeron_client_conductor.c`), and the idle strategy writes state that the
+/// background conductor thread also uses, with no invoker check (`aeron_client.c`)
+const CONDUCTOR_THREAD_FNS: &[&str] = &[
+    "aeron_context_set_use_conductor_agent_invoker",
+    "aeron_main_idle_strategy",
+];
+
 /// Native getters whose output struct holds pointers into the queried handle. The lifetime-bound
 /// `get_*` forms are safe, the raw forms are `unsafe`
 const POINTER_OUTPUT_METHODS: &[&str] = &["constants", "buffers", "values", "get_buffers"];
@@ -151,6 +160,8 @@ struct MethodUnsafety {
     raw_lifecycle: bool,
     /// A method of an output slot (see [`CWrapper::is_output_slot`])
     follows_slot_pointers: bool,
+    /// See [`CONDUCTOR_THREAD_FNS`]
+    conductor_thread: bool,
 }
 
 impl MethodUnsafety {
@@ -205,6 +216,7 @@ impl MethodUnsafety {
             output_has_pointers,
             raw_lifecycle,
             follows_slot_pointers,
+            conductor_thread: CONDUCTOR_THREAD_FNS.contains(&fn_name),
         }
     }
 
@@ -215,6 +227,7 @@ impl MethodUnsafety {
             || self.output_has_pointers
             || self.raw_lifecycle
             || self.follows_slot_pointers
+            || self.conductor_thread
     }
 
     fn docs(&self) -> Vec<TokenStream> {
@@ -242,6 +255,10 @@ impl MethodUnsafety {
             (
                 self.follows_slot_pointers,
                 "C follows the pointers stored in this struct, which keeps nothing alive. They must come from a successful native call, such as `try_claim`, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer the lifetime-bound form, such as `try_claim_owned`.",
+            ),
+            (
+                self.conductor_thread,
+                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every `main_do_work`, `main_idle_strategy`, add, close and handler change runs conductor work on the calling thread: make them from one thread at a time, including blocking helpers and Archive calls. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state.",
             ),
         ];
         reasons

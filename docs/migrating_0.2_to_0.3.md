@@ -355,9 +355,9 @@ polls it. A retained image from
 [thread safety](thread-safety.md#native-contracts-and-wrapper-traits).
 
 Configure contexts before native initialization. Later setters return an error,
-or panic if the signature has no error result. Client manual conductor methods
-`main_do_work()` and `main_idle_strategy()` remain safe, but in agent-invoker mode
-they must not overlap with registration or cleanup. See
+or panic if the signature has no error result. Enabling the agent invoker and
+`main_idle_strategy()` are `unsafe`: in agent-invoker mode, `main_do_work()` must
+not overlap with registration or cleanup, which `Aeron: Sync` cannot check. See
 [client agent invoker](thread-safety.md#client-agent-invoker).
 
 To share a client or regular publication, put it in an `Arc` or clone it. See
