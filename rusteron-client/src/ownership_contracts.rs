@@ -457,3 +457,80 @@ fn retained_image_by_session_requires_unsafe() {}
 /// }
 /// ```
 fn retained_image_compiles_inside_unsafe() {}
+
+/// Image callbacks run on the client conductor thread while the application polls the
+/// subscription, so a borrowed subscription or image cannot consume: polling, reading the
+/// consumer position or walking the image list needs the owning handle.
+///
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscriptionRef) { let _ = subscription.poll_fn(|_, _| {}, 1); }
+/// ```
+fn borrowed_subscription_cannot_poll() {}
+
+/// `is_connected` and `image_count` move the subscription's image list on, which lets the
+/// conductor free a list the polling thread may still read.
+///
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscriptionRef) { subscription.is_connected(); }
+/// ```
+fn borrowed_subscription_cannot_move_the_image_list() {}
+
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscriptionRef) { subscription.for_each_image(|_| {}); }
+/// ```
+fn borrowed_subscription_cannot_walk_images() {}
+
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(image: &AeronImageRef) { let _ = image.poll_fn(|_, _| {}, 1); }
+/// ```
+fn borrowed_image_cannot_poll() {}
+
+/// The subscriber position is a plain read in Aeron C, racing the polling thread's writes.
+///
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(image: &AeronImageRef) { image.position(); }
+/// ```
+fn borrowed_image_cannot_read_the_position() {}
+
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check() {
+///     let _ = SharedHandler::new_shared(|_subscription: &AeronSubscriptionRef, image: &AeronImageRef| {
+///         let _ = image.poll_fn(|_, _| {}, 10);
+///     });
+/// }
+/// ```
+fn image_callback_cannot_poll_its_image() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscription, image: &AeronImage) -> Result<(), AeronCError> {
+///     subscription.poll_fn(|_, _| {}, 1)?;
+///     let _ = (subscription.is_connected(), subscription.image_count()?);
+///     subscription.for_each_image(|_| {});
+///     image.poll_fn(|_, _| {}, 1)?;
+///     let _ = image.position();
+///     image.reject(c"unwanted")?;
+///     let _ = SharedHandler::new_shared(|subscription: &AeronSubscriptionRef, image: &AeronImageRef| {
+///         let _ = (image.get_constants(), image.session_id(), image.is_closed(), image.is_end_of_stream());
+///         let _ = (image.end_of_stream_position(), image.active_transport_count(), image.is_publication_revoked());
+///         let _ = (subscription.get_constants(), subscription.stream_id(), subscription.is_closed());
+///         let _ = subscription.channel_status();
+///     });
+///     Ok(())
+/// }
+/// ```
+fn owned_handles_consume_and_borrowed_ones_read_constants() {}
+
+/// `release` drops a reference without the retain that the owned image's drop releases.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(image: &AeronImageRef) { let _ = image.release(); }
+/// ```
+fn image_release_requires_unsafe() {}

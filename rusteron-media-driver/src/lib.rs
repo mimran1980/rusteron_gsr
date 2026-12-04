@@ -394,6 +394,22 @@ mod tests {
         Ok(())
     }
 
+    /// After `start(true)` the caller runs the conductor. A second start must not hand it to a
+    /// new thread as well, which Aeron C allows because it does not record the manual mode
+    #[test]
+    fn a_started_driver_refuses_a_second_start() -> Result<(), AeronCError> {
+        let context = AeronDriverContext::new()?;
+        let dir = std::env::temp_dir().join(format!("rusteron-second-start-{}", Aeron::nano_clock()));
+        context.set_dir(&dir.to_string_lossy().into_c_string())?;
+        context.set_dir_delete_on_start(true)?;
+        context.set_dir_delete_on_shutdown(true)?;
+        let driver = AeronDriver::new(&context)?;
+        driver.start(true)?;
+        assert!(driver.start(false).is_err(), "start(false) after start(true) must fail");
+        assert!(driver.start(true).is_err(), "a repeated start(true) must fail");
+        Ok(())
+    }
+
     #[test]
     fn version_check() {
         let major = unsafe { crate::aeron_version_major() };
