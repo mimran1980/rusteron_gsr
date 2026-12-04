@@ -459,9 +459,10 @@ impl AeronContext {
 /// Use it for repeated queries
 impl AeronCnc {
     /// Open the CnC file, run `handler`, then close it. Accepts `&CStr` so `c""`
-    /// literals work directly
+    /// literals work directly. The handle is lent as `&`, so it cannot leave the call, even by
+    /// swapping it with another read's handle
     #[inline]
-    pub fn read(aeron_dir: &std::ffi::CStr, mut handler: impl FnMut(&mut AeronCncRef)) -> Result<(), AeronCError> {
+    pub fn read(aeron_dir: &std::ffi::CStr, mut handler: impl FnMut(&AeronCncRef)) -> Result<(), AeronCError> {
         let cnc = ManagedCResource::initialise(move |cnc| unsafe { aeron_cnc_init(cnc, aeron_dir.as_ptr(), 0) })?;
         // Close on unwind too, so a panicking handler does not leak the mapped file
         struct CloseOnDrop(*mut aeron_cnc_t);
@@ -471,8 +472,8 @@ impl AeronCnc {
             }
         }
         let _close = CloseOnDrop(cnc);
-        let mut cnc = unsafe { AeronCnc::from_ptr(cnc) };
-        handler(&mut cnc);
+        let cnc = unsafe { AeronCnc::from_ptr(cnc) };
+        handler(&cnc);
         Ok(())
     }
 
@@ -711,23 +712,30 @@ impl AeronSubscription {
     ///
     /// Each call returns a new handle, and every handle to the same image shares one position
     /// with the subscription, which the borrow checker cannot see. Do not poll one handle
-    /// inside a poll of another handle to the same image or of its subscription, and do not
-    /// keep polling it on this thread after the subscription moves to another thread. Either
-    /// one races on the image position and can deliver fragments twice. Aeron Java and C++
-    /// do not check for this either
+    /// inside a poll of another handle to the same image or of its subscription: that
+    /// delivers fragments twice. Aeron Java and C++ do not check for this either
     ///
     /// The image is one publisher session: a publisher that reconnects with a new session
     /// is a new image, so poll the subscription, or fetch the new image, to follow it. To
     /// keep an image passed to an image callback, whose arguments are valid only during the
     /// call, retain it here (or with [`Self::image_by_session_id`]) on your own subscription.
-    pub fn image_at_index(&self, index: usize) -> Option<AeronImage> {
+    ///
+    /// # Safety
+    /// The subscription is `Send`, but the image and its clones stay on this thread. Poll
+    /// them only while the subscription is used on this thread too: never after it moves to
+    /// another thread, and never while another thread polls it. Aeron C does not synchronise
+    /// the image position, so such polls race and deliver fragments twice
+    pub unsafe fn image_at_index(&self, index: usize) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_at_index(self.get_inner(), index) };
         self.wrap_retained_image(image)
     }
 
     /// A retained image handle for `session_id`, or `None` when no such image exists.
     /// Same automatic-release semantics as [`Self::image_at_index`].
-    pub fn image_by_session_id(&self, session_id: i32) -> Option<AeronImage> {
+    ///
+    /// # Safety
+    /// As for [`Self::image_at_index`]
+    pub unsafe fn image_by_session_id(&self, session_id: i32) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_by_session_id(self.get_inner(), session_id) };
         self.wrap_retained_image(image)
     }
@@ -1311,11 +1319,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     /// The claimed bytes, to write into. Empty before a successful `try_claim`
     ///
     /// # Safety
-    /// Write the bytes before `commit` or `abort` and while the publication is open. After that
-    /// they belong to the term buffer again. `AeronClaim` from `try_claim_owned` enforces this
-    /// at compile time
+    /// The claim is empty, or holds a successful `try_claim` that is not yet committed or
+    /// aborted, on a publication whose client is still open: the claim keeps neither alive.
+    /// No slice or header from another clone of this claim is in use. [`AeronClaim`] from
+    /// `try_claim_owned` checks all of this at compile time
     #[inline]
-    pub fn data(&mut self) -> &mut [u8] {
+    pub unsafe fn data(&mut self) -> &mut [u8] {
         if (unsafe { self.get_inner_ref() }).data.is_null() {
             return &mut [];
         }
@@ -1329,8 +1338,11 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
 
     /// The frame header of the claim, or `None` if the claim holds no buffer. Valid for as long
     /// as [`Self::data`]
+    ///
+    /// # Safety
+    /// As for [`Self::data`]
     #[inline]
-    pub fn frame_header_mut(&mut self) -> Option<&mut aeron_header_values_frame_t> {
+    pub unsafe fn frame_header_mut(&mut self) -> Option<&mut aeron_header_values_frame_t> {
         if (unsafe { self.get_inner_ref() }).frame_header.is_null() {
             return None;
         }

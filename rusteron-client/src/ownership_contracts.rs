@@ -370,8 +370,10 @@ fn buffer_claim_frame_header_requires_unsafe() {}
 ///         claim.data().fill(1);
 ///         claim.frame_header_mut();
 ///         claim.commit()?;
-///         claim.abort()?;
 ///     }
+///     publication.try_claim(8, &claim)?;
+///     // SAFETY: as above, for the new claim
+///     unsafe { claim.abort()? };
 ///     Ok(())
 /// }
 /// ```

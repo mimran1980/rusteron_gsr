@@ -5900,7 +5900,9 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     #[doc = "Commit the given buffer_claim as a complete message available for consumption."]
     #[doc = ""]
     #[doc = " \n# Return\n 0 for success or -1 for error."]
-    pub fn commit(&self) -> Result<i32, AeronCError> {
+    #[doc = "# Safety"]
+    #[doc = "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one."]
+    pub unsafe fn commit(&self) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
             log::info!(
@@ -5922,7 +5924,9 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     #[doc = "Abort the given buffer_claim and assign its position as padding."]
     #[doc = ""]
     #[doc = " \n# Return\n 0 for success or -1 for error."]
-    pub fn abort(&self) -> Result<i32, AeronCError> {
+    #[doc = "# Safety"]
+    #[doc = "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one."]
+    pub unsafe fn abort(&self) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
             log::info!(
@@ -8697,7 +8701,9 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     }
     #[inline]
     #[doc = "Whether to use an invoker to control the conductor agent or spawn a thread."]
-    pub fn set_use_conductor_agent_invoker(&self, value: bool) -> Result<i32, AeronCError> {
+    #[doc = "# Safety"]
+    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every `main_do_work`, `main_idle_strategy`, add, close and handler change runs conductor work on the calling thread: make them from one thread at a time, including blocking helpers and Archive calls. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state."]
+    pub unsafe fn set_use_conductor_agent_invoker(&self, value: bool) -> Result<i32, AeronCError> {
         self.inner.check_configurable()?;
         unsafe {
             #[cfg(feature = "log-c-bindings")]
@@ -25902,7 +25908,9 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = "Call the Conductor Idle Strategy."]
     #[doc = ""]
     #[doc = "# Parameters\n \n - `work_count` to pass to idle strategy."]
-    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
+    #[doc = "# Safety"]
+    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every `main_do_work`, `main_idle_strategy`, add, close and handler change runs conductor work on the calling thread: make them from one thread at a time, including blocking helpers and Archive calls. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state."]
+    pub unsafe fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
             log::info!(

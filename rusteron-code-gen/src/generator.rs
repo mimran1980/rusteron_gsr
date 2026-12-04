@@ -254,7 +254,7 @@ impl MethodUnsafety {
             ),
             (
                 self.follows_slot_pointers,
-                "C follows the pointers stored in this struct, which keeps nothing alive. They must come from a successful native call, such as `try_claim`, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer the lifetime-bound form, such as `try_claim_owned`.",
+                "C follows the pointers stored in this struct, which keeps nothing alive. They must come from the successful native call that filled it, on a handle whose client is still open, and must not be finished yet. Zeroed, stale or finished storage is undefined behaviour, even through a clone. Prefer a lifetime-bound form, such as `try_claim_owned`, where there is one.",
             ),
             (
                 self.conductor_thread,
@@ -919,7 +919,9 @@ impl CWrapper {
     /// such as the buffer claim `try_claim` writes. Zeroed storage is a valid output slot. Its
     /// own methods take nothing but the struct, so they act on the pointers that call stored,
     /// which Rust cannot tie to the filling handle: those methods are `unsafe`. A struct with
-    /// methods that take more, such as a mapped file's `map_*`, fills itself and is not a slot
+    /// methods that take more, such as a mapped file's `map_*`, fills itself and is not a slot.
+    /// The call stores views into a byte buffer, so the struct's only pointers are `*mut u8`:
+    /// a record holding strings, structs or links is filled by its caller or is data to read
     pub(crate) fn is_output_slot(&self, wrappers: &BTreeMap<String, CWrapper>) -> bool {
         !self.opaque
             && !self.methods.is_empty()
@@ -928,7 +930,11 @@ impl CWrapper {
                 .fields
                 .iter()
                 .all(|field| self.native_types.facts(&field.as_type()).zero_valid == Some(true))
-            && self.borrows_native_storage(wrappers)
+            && self.fields.iter().any(Arg::is_mut_byte_array)
+            && self
+                .fields
+                .iter()
+                .all(|field| field.is_mut_byte_array() || !self.field_borrows_native_storage(field, wrappers))
             && wrappers.values().any(|other| {
                 other.type_name != self.type_name
                     && other.methods.iter().any(|method| {
