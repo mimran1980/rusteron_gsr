@@ -136,7 +136,13 @@ impl AeronAgentRunner<CResource<aeron_agent_runner_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_agent_runner_t>> AeronAgentRunner<S> {}
+impl<S: OwnerThread<aeron_agent_runner_t>> AeronAgentRunner<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronAgentRunner {}
 impl<S: ResourceStorage<aeron_agent_runner_t>> AeronAgentRunner<S> {
     #[inline]
@@ -355,11 +361,6 @@ impl<S: ResourceStorage<aeron_agent_runner_t>> AeronAgentRunner<S> {
                 return Ok(result);
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_agent_runner_t {
@@ -3411,7 +3412,13 @@ impl AeronArchiveContext<CResource<aeron_archive_context_t>> {
         Ok(result)
     }
 }
-impl<S: OwnerThread<aeron_archive_context_t>> AeronArchiveContext<S> {}
+impl<S: OwnerThread<aeron_archive_context_t>> AeronArchiveContext<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveContext {}
 impl<S: ResourceStorage<aeron_archive_context_t>> AeronArchiveContext<S> {
     #[inline]
@@ -4844,11 +4851,6 @@ impl<S: ResourceStorage<aeron_archive_context_t>> AeronArchiveContext<S> {
         }
         Ok(client)
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_context_t {
         let pointer = self.inner.get();
@@ -5063,7 +5065,13 @@ impl AeronArchiveControlResponsePoller<CResource<aeron_archive_control_response_
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_control_response_poller_t>> AeronArchiveControlResponsePoller<S> {}
+impl<S: OwnerThread<aeron_archive_control_response_poller_t>> AeronArchiveControlResponsePoller<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveControlResponsePoller {}
 impl<S: ResourceStorage<aeron_archive_control_response_poller_t>> AeronArchiveControlResponsePoller<S> {
     #[inline]
@@ -5266,11 +5274,6 @@ impl<S: ResourceStorage<aeron_archive_control_response_poller_t>> AeronArchiveCo
                 return Ok(result);
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_control_response_poller_t {
@@ -5514,7 +5517,13 @@ impl AeronArchiveCredentialsSupplier<CResource<aeron_archive_credentials_supplie
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_credentials_supplier_t>> AeronArchiveCredentialsSupplier<S> {}
+impl<S: OwnerThread<aeron_archive_credentials_supplier_t>> AeronArchiveCredentialsSupplier<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveCredentialsSupplier {}
 impl<S: ResourceStorage<aeron_archive_credentials_supplier_t>> AeronArchiveCredentialsSupplier<S> {
     #[inline]
@@ -5547,11 +5556,6 @@ impl<S: ResourceStorage<aeron_archive_credentials_supplier_t>> AeronArchiveCrede
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_credentials_supplier_t {
@@ -5778,7 +5782,13 @@ impl AeronArchiveEncodedCredentials<CResource<aeron_archive_encoded_credentials_
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_encoded_credentials_t>> AeronArchiveEncodedCredentials<S> {}
+impl<S: OwnerThread<aeron_archive_encoded_credentials_t>> AeronArchiveEncodedCredentials<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveEncodedCredentials {}
 impl<S: ResourceStorage<aeron_archive_encoded_credentials_t>> AeronArchiveEncodedCredentials<S> {
     #[inline]
@@ -5798,11 +5808,6 @@ impl<S: ResourceStorage<aeron_archive_encoded_credentials_t>> AeronArchiveEncode
     #[must_use]
     pub fn length(&self) -> u32 {
         unsafe { self.get_inner_ref() }.length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_encoded_credentials_t {
@@ -6046,7 +6051,13 @@ impl AeronArchivePersistentSubscriptionContext<CResource<aeron_archive_persisten
         Ok(result)
     }
 }
-impl<S: OwnerThread<aeron_archive_persistent_subscription_context_t>> AeronArchivePersistentSubscriptionContext<S> {}
+impl<S: OwnerThread<aeron_archive_persistent_subscription_context_t>> AeronArchivePersistentSubscriptionContext<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchivePersistentSubscriptionContext {}
 impl<S: ResourceStorage<aeron_archive_persistent_subscription_context_t>> AeronArchivePersistentSubscriptionContext<S> {
     #[inline]
@@ -6842,11 +6853,6 @@ impl<S: ResourceStorage<aeron_archive_persistent_subscription_context_t>> AeronA
             }
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_persistent_subscription_context_t {
         let pointer = self.inner.get();
@@ -7094,7 +7100,13 @@ impl AeronArchivePersistentSubscriptionListener<CResource<aeron_archive_persiste
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_persistent_subscription_listener_t>> AeronArchivePersistentSubscriptionListener<S> {}
+impl<S: OwnerThread<aeron_archive_persistent_subscription_listener_t>> AeronArchivePersistentSubscriptionListener<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchivePersistentSubscriptionListener {}
 impl<S: ResourceStorage<aeron_archive_persistent_subscription_listener_t>>
     AeronArchivePersistentSubscriptionListener<S>
@@ -7126,11 +7138,6 @@ impl<S: ResourceStorage<aeron_archive_persistent_subscription_listener_t>>
     #[must_use]
     pub fn clientd(&self) -> *mut ::std::os::raw::c_void {
         unsafe { self.get_inner_ref() }.clientd.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_persistent_subscription_listener_t {
@@ -7348,7 +7355,13 @@ impl AeronArchivePersistentSubscription<CResource<aeron_archive_persistent_subsc
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_persistent_subscription_t>> AeronArchivePersistentSubscription<S> {}
+impl<S: OwnerThread<aeron_archive_persistent_subscription_t>> AeronArchivePersistentSubscription<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchivePersistentSubscription {}
 impl<S: ResourceStorage<aeron_archive_persistent_subscription_t>> AeronArchivePersistentSubscription<S> {
     #[inline]
@@ -7657,11 +7670,6 @@ impl<S: ResourceStorage<aeron_archive_persistent_subscription_t>> AeronArchivePe
             result.into()
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_persistent_subscription_t {
         let pointer = self.inner.get();
@@ -7823,7 +7831,13 @@ impl AeronArchiveProxy<CResource<aeron_archive_proxy_t>> {
         Ok(result)
     }
 }
-impl<S: OwnerThread<aeron_archive_proxy_t>> AeronArchiveProxy<S> {}
+impl<S: OwnerThread<aeron_archive_proxy_t>> AeronArchiveProxy<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveProxy {}
 impl<S: ResourceStorage<aeron_archive_proxy_t>> AeronArchiveProxy<S> {
     #[inline]
@@ -8802,11 +8816,6 @@ impl<S: ResourceStorage<aeron_archive_proxy_t>> AeronArchiveProxy<S> {
             result.into()
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_proxy_t {
         let pointer = self.inner.get();
@@ -8956,7 +8965,13 @@ impl<S: ResourceStorage<aeron_archive_recording_descriptor_poller_t>> core::fmt:
     }
 }
 impl AeronArchiveRecordingDescriptorPoller<CResource<aeron_archive_recording_descriptor_poller_t>> {}
-impl<S: OwnerThread<aeron_archive_recording_descriptor_poller_t>> AeronArchiveRecordingDescriptorPoller<S> {}
+impl<S: OwnerThread<aeron_archive_recording_descriptor_poller_t>> AeronArchiveRecordingDescriptorPoller<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveRecordingDescriptorPoller {}
 impl<S: ResourceStorage<aeron_archive_recording_descriptor_poller_t>> AeronArchiveRecordingDescriptorPoller<S> {
     #[inline]
@@ -9024,11 +9039,6 @@ impl<S: ResourceStorage<aeron_archive_recording_descriptor_poller_t>> AeronArchi
     #[must_use]
     pub fn is_dispatch_complete(&self) -> bool {
         unsafe { self.get_inner_ref() }.is_dispatch_complete.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_recording_descriptor_poller_t {
@@ -9397,7 +9407,13 @@ impl AeronArchiveRecordingDescriptor<CResource<aeron_archive_recording_descripto
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_recording_descriptor_t>> AeronArchiveRecordingDescriptor<S> {}
+impl<S: OwnerThread<aeron_archive_recording_descriptor_t>> AeronArchiveRecordingDescriptor<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveRecordingDescriptor {}
 impl<S: ResourceStorage<aeron_archive_recording_descriptor_t>> AeronArchiveRecordingDescriptor<S> {
     #[inline]
@@ -9533,11 +9549,6 @@ impl<S: ResourceStorage<aeron_archive_recording_descriptor_t>> AeronArchiveRecor
     #[must_use]
     pub fn source_identity_length(&self) -> usize {
         unsafe { self.get_inner_ref() }.source_identity_length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_recording_descriptor_t {
@@ -9789,7 +9800,13 @@ impl AeronArchiveRecordingPositionKeyLayout<CResource<aeron_archive_recording_po
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_recording_position_key_layout_t>> AeronArchiveRecordingPositionKeyLayout<S> {}
+impl<S: OwnerThread<aeron_archive_recording_position_key_layout_t>> AeronArchiveRecordingPositionKeyLayout<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveRecordingPositionKeyLayout {}
 impl<S: ResourceStorage<aeron_archive_recording_position_key_layout_t>> AeronArchiveRecordingPositionKeyLayout<S> {
     #[inline]
@@ -9806,11 +9823,6 @@ impl<S: ResourceStorage<aeron_archive_recording_position_key_layout_t>> AeronArc
     #[must_use]
     pub fn source_identity_length(&self) -> i32 {
         unsafe { self.get_inner_ref() }.source_identity_length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_recording_position_key_layout_t {
@@ -10049,7 +10061,13 @@ impl AeronArchiveRecordingSignal<CResource<aeron_archive_recording_signal_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_recording_signal_t>> AeronArchiveRecordingSignal<S> {}
+impl<S: OwnerThread<aeron_archive_recording_signal_t>> AeronArchiveRecordingSignal<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveRecordingSignal {}
 impl<S: ResourceStorage<aeron_archive_recording_signal_t>> AeronArchiveRecordingSignal<S> {
     #[inline]
@@ -10076,11 +10094,6 @@ impl<S: ResourceStorage<aeron_archive_recording_signal_t>> AeronArchiveRecording
     #[must_use]
     pub fn recording_signal_code(&self) -> i32 {
         unsafe { self.get_inner_ref() }.recording_signal_code.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_recording_signal_t {
@@ -10278,6 +10291,11 @@ impl
 impl<S: OwnerThread<aeron_archive_recording_subscription_descriptor_poller_t>>
     AeronArchiveRecordingSubscriptionDescriptorPoller<S>
 {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
 }
 impl AeronArchiveRecordingSubscriptionDescriptorPoller {}
 impl<S: ResourceStorage<aeron_archive_recording_subscription_descriptor_poller_t>>
@@ -10352,11 +10370,6 @@ impl<S: ResourceStorage<aeron_archive_recording_subscription_descriptor_poller_t
     #[must_use]
     pub fn is_dispatch_complete(&self) -> bool {
         unsafe { self.get_inner_ref() }.is_dispatch_complete.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_recording_subscription_descriptor_poller_t {
@@ -10708,7 +10721,13 @@ impl AeronArchiveRecordingSubscriptionDescriptor<CResource<aeron_archive_recordi
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_recording_subscription_descriptor_t>> AeronArchiveRecordingSubscriptionDescriptor<S> {}
+impl<S: OwnerThread<aeron_archive_recording_subscription_descriptor_t>> AeronArchiveRecordingSubscriptionDescriptor<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveRecordingSubscriptionDescriptor {}
 impl<S: ResourceStorage<aeron_archive_recording_subscription_descriptor_t>>
     AeronArchiveRecordingSubscriptionDescriptor<S>
@@ -10755,11 +10774,6 @@ impl<S: ResourceStorage<aeron_archive_recording_subscription_descriptor_t>>
     #[must_use]
     pub fn stripped_channel_length(&self) -> usize {
         unsafe { self.get_inner_ref() }.stripped_channel_length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_recording_subscription_descriptor_t {
@@ -11027,7 +11041,13 @@ impl AeronArchiveReplayMerge<CResource<aeron_archive_replay_merge_t>> {
         Ok(result)
     }
 }
-impl<S: OwnerThread<aeron_archive_replay_merge_t>> AeronArchiveReplayMerge<S> {}
+impl<S: OwnerThread<aeron_archive_replay_merge_t>> AeronArchiveReplayMerge<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveReplayMerge {}
 impl<S: ResourceStorage<aeron_archive_replay_merge_t>> AeronArchiveReplayMerge<S> {
     #[inline]
@@ -11248,11 +11268,6 @@ impl<S: ResourceStorage<aeron_archive_replay_merge_t>> AeronArchiveReplayMerge<S
             result.into()
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_replay_merge_t {
         let pointer = self.inner.get();
@@ -11445,7 +11460,13 @@ impl AeronArchiveReplayParams<CResource<aeron_archive_replay_params_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_replay_params_t>> AeronArchiveReplayParams<S> {}
+impl<S: OwnerThread<aeron_archive_replay_params_t>> AeronArchiveReplayParams<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveReplayParams {}
 impl<S: ResourceStorage<aeron_archive_replay_params_t>> AeronArchiveReplayParams<S> {
     #[inline]
@@ -11539,11 +11560,6 @@ impl<S: ResourceStorage<aeron_archive_replay_params_t>> AeronArchiveReplayParams
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_replay_params_t {
@@ -11806,7 +11822,13 @@ impl AeronArchiveReplicationParams<CResource<aeron_archive_replication_params_t>
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_replication_params_t>> AeronArchiveReplicationParams<S> {}
+impl<S: OwnerThread<aeron_archive_replication_params_t>> AeronArchiveReplicationParams<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchiveReplicationParams {}
 impl<S: ResourceStorage<aeron_archive_replication_params_t>> AeronArchiveReplicationParams<S> {
     #[inline]
@@ -11909,11 +11931,6 @@ impl<S: ResourceStorage<aeron_archive_replication_params_t>> AeronArchiveReplica
                 return Ok(result);
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_replication_params_t {
@@ -12128,7 +12145,13 @@ impl AeronArchive<CResource<aeron_archive_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_archive_t>> AeronArchive<S> {}
+impl<S: OwnerThread<aeron_archive_t>> AeronArchive<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronArchive {
     #[inline]
     #[doc = "Position of the recorded stream at the base of a segment file."]
@@ -14396,11 +14419,6 @@ impl<S: ResourceStorage<aeron_archive_t>> AeronArchive<S> {
             log::info!("  -> err_code = {:?}, result = {:?}", err_code, mut_result);
             Ok(mut_result)
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_archive_t {
@@ -17345,7 +17363,13 @@ impl AeronBufferClaim<CResource<aeron_buffer_claim_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_buffer_claim_t>> AeronBufferClaim<S> {}
+impl<S: OwnerThread<aeron_buffer_claim_t>> AeronBufferClaim<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronBufferClaim {}
 impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     #[inline]
@@ -17405,11 +17429,6 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
                 return Ok(result);
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_buffer_claim_t {
@@ -17821,7 +17840,13 @@ impl AeronCncConstants<CResource<aeron_cnc_constants_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_cnc_constants_t>> AeronCncConstants<S> {}
+impl<S: OwnerThread<aeron_cnc_constants_t>> AeronCncConstants<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCncConstants {}
 impl<S: ResourceStorage<aeron_cnc_constants_t>> AeronCncConstants<S> {
     #[inline]
@@ -17873,11 +17898,6 @@ impl<S: ResourceStorage<aeron_cnc_constants_t>> AeronCncConstants<S> {
     #[must_use]
     pub fn file_page_size(&self) -> i32 {
         unsafe { self.get_inner_ref() }.file_page_size.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_cnc_constants_t {
@@ -18116,7 +18136,13 @@ impl AeronCncMetadata<CResource<aeron_cnc_metadata_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_cnc_metadata_t>> AeronCncMetadata<S> {}
+impl<S: OwnerThread<aeron_cnc_metadata_t>> AeronCncMetadata<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCncMetadata {}
 impl<S: ResourceStorage<aeron_cnc_metadata_t>> AeronCncMetadata<S> {
     #[inline]
@@ -18183,11 +18209,6 @@ impl<S: ResourceStorage<aeron_cnc_metadata_t>> AeronCncMetadata<S> {
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_cnc_metadata_t {
@@ -18376,7 +18397,13 @@ impl AeronCnc<CResource<aeron_cnc_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_cnc_t>> AeronCnc<S> {}
+impl<S: OwnerThread<aeron_cnc_t>> AeronCnc<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCnc {
     #[inline]
     pub fn resolve_filename(directory: &std::ffi::CStr, filename_buffer: &mut [u8]) -> Result<i32, AeronCError> {
@@ -18773,11 +18800,6 @@ impl<S: ResourceStorage<aeron_cnc_t>> AeronCnc<S> {
             }
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_cnc_t {
         let pointer = self.inner.get();
@@ -18926,7 +18948,13 @@ impl AeronContext<CResource<aeron_context_t>> {
         Ok(result)
     }
 }
-impl<S: OwnerThread<aeron_context_t>> AeronContext<S> {}
+impl<S: OwnerThread<aeron_context_t>> AeronContext<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronContext {
     #[inline]
     #[doc = "Request the media driver terminates operation and closes all resources."]
@@ -20302,11 +20330,6 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
             result.into()
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_context_t {
         let pointer = self.inner.get();
@@ -20513,7 +20536,13 @@ impl AeronCounterConstants<CResource<aeron_counter_constants_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_counter_constants_t>> AeronCounterConstants<S> {}
+impl<S: OwnerThread<aeron_counter_constants_t>> AeronCounterConstants<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCounterConstants {}
 impl<S: ResourceStorage<aeron_counter_constants_t>> AeronCounterConstants<S> {
     #[inline]
@@ -20530,11 +20559,6 @@ impl<S: ResourceStorage<aeron_counter_constants_t>> AeronCounterConstants<S> {
     #[must_use]
     pub fn counter_id(&self) -> i32 {
         unsafe { self.get_inner_ref() }.counter_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_counter_constants_t {
@@ -20767,7 +20791,13 @@ impl AeronCounterMetadataDescriptor<CResource<aeron_counter_metadata_descriptor_
         }
     }
 }
-impl<S: OwnerThread<aeron_counter_metadata_descriptor_t>> AeronCounterMetadataDescriptor<S> {}
+impl<S: OwnerThread<aeron_counter_metadata_descriptor_t>> AeronCounterMetadataDescriptor<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCounterMetadataDescriptor {}
 impl<S: ResourceStorage<aeron_counter_metadata_descriptor_t>> AeronCounterMetadataDescriptor<S> {
     #[inline]
@@ -20799,11 +20829,6 @@ impl<S: ResourceStorage<aeron_counter_metadata_descriptor_t>> AeronCounterMetada
     #[must_use]
     pub fn label(&self) -> [u8; 380usize] {
         unsafe { self.get_inner_ref() }.label.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_counter_metadata_descriptor_t {
@@ -20970,7 +20995,13 @@ impl<S: ResourceStorage<aeron_counter_t>> core::fmt::Debug for AeronCounter<S> {
     }
 }
 impl AeronCounter<LiveCResource<aeron_counter_t>> {}
-impl<S: OwnerThread<aeron_counter_t>> AeronCounter<S> {}
+impl<S: OwnerThread<aeron_counter_t>> AeronCounter<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCounter {}
 impl<S: ResourceStorage<aeron_counter_t>> AeronCounter<S> {
     #[inline]
@@ -21066,11 +21097,6 @@ impl<S: ResourceStorage<aeron_counter_t>> AeronCounter<S> {
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_counter_t {
@@ -21300,7 +21326,13 @@ impl AeronCounterValueDescriptor<CResource<aeron_counter_value_descriptor_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_counter_value_descriptor_t>> AeronCounterValueDescriptor<S> {}
+impl<S: OwnerThread<aeron_counter_value_descriptor_t>> AeronCounterValueDescriptor<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCounterValueDescriptor {}
 impl<S: ResourceStorage<aeron_counter_value_descriptor_t>> AeronCounterValueDescriptor<S> {
     #[inline]
@@ -21327,11 +21359,6 @@ impl<S: ResourceStorage<aeron_counter_value_descriptor_t>> AeronCounterValueDesc
     #[must_use]
     pub fn pad1(&self) -> [u8; 96usize] {
         unsafe { self.get_inner_ref() }.pad1.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_counter_value_descriptor_t {
@@ -21565,7 +21592,13 @@ impl AeronCountersReaderBuffers<CResource<aeron_counters_reader_buffers_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_counters_reader_buffers_t>> AeronCountersReaderBuffers<S> {}
+impl<S: OwnerThread<aeron_counters_reader_buffers_t>> AeronCountersReaderBuffers<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCountersReaderBuffers {}
 impl<S: ResourceStorage<aeron_counters_reader_buffers_t>> AeronCountersReaderBuffers<S> {
     #[inline]
@@ -21599,11 +21632,6 @@ impl<S: ResourceStorage<aeron_counters_reader_buffers_t>> AeronCountersReaderBuf
     #[must_use]
     pub fn metadata_length(&self) -> usize {
         unsafe { self.get_inner_ref() }.metadata_length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_counters_reader_buffers_t {
@@ -21770,7 +21798,13 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> core::fmt::Debug for AeronCoun
     }
 }
 impl AeronCountersReader<LiveCResource<aeron_counters_reader_t>> {}
-impl<S: OwnerThread<aeron_counters_reader_t>> AeronCountersReader<S> {}
+impl<S: OwnerThread<aeron_counters_reader_t>> AeronCountersReader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCountersReader {}
 impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     #[inline]
@@ -22392,11 +22426,6 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
             }
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_counters_reader_t {
         let pointer = self.inner.get();
@@ -22553,18 +22582,19 @@ impl AeronDataHeaderAsLongs<CResource<aeron_data_header_as_longs_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_data_header_as_longs_t>> AeronDataHeaderAsLongs<S> {}
+impl<S: OwnerThread<aeron_data_header_as_longs_t>> AeronDataHeaderAsLongs<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronDataHeaderAsLongs {}
 impl<S: ResourceStorage<aeron_data_header_as_longs_t>> AeronDataHeaderAsLongs<S> {
     #[inline]
     #[must_use]
     pub fn hdr(&self) -> [u64; 4usize] {
         unsafe { self.get_inner_ref() }.hdr.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_data_header_as_longs_t {
@@ -22801,7 +22831,13 @@ impl AeronDataHeader<CResource<aeron_data_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_data_header_t>> AeronDataHeader<S> {}
+impl<S: OwnerThread<aeron_data_header_t>> AeronDataHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronDataHeader {}
 impl<S: ResourceStorage<aeron_data_header_t>> AeronDataHeader<S> {
     #[inline]
@@ -22833,11 +22869,6 @@ impl<S: ResourceStorage<aeron_data_header_t>> AeronDataHeader<S> {
     #[must_use]
     pub fn reserved_value(&self) -> i64 {
         unsafe { self.get_inner_ref() }.reserved_value.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_data_header_t {
@@ -23067,7 +23098,13 @@ impl AeronErrorHeader<CResource<aeron_error_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_error_header_t>> AeronErrorHeader<S> {}
+impl<S: OwnerThread<aeron_error_header_t>> AeronErrorHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronErrorHeader {}
 impl<S: ResourceStorage<aeron_error_header_t>> AeronErrorHeader<S> {
     #[inline]
@@ -23104,11 +23141,6 @@ impl<S: ResourceStorage<aeron_error_header_t>> AeronErrorHeader<S> {
     #[must_use]
     pub fn error_length(&self) -> i32 {
         unsafe { self.get_inner_ref() }.error_length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_error_header_t {
@@ -23265,7 +23297,13 @@ impl<S: ResourceStorage<aeron_exclusive_publication_t>> core::fmt::Debug for Aer
     }
 }
 impl AeronExclusivePublication<LiveCResource<aeron_exclusive_publication_t>> {}
-impl<S: OwnerThread<aeron_exclusive_publication_t>> AeronExclusivePublication<S> {}
+impl<S: OwnerThread<aeron_exclusive_publication_t>> AeronExclusivePublication<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronExclusivePublication {}
 impl<S: ResourceStorage<aeron_exclusive_publication_t>> AeronExclusivePublication<S> {
     #[inline]
@@ -23763,11 +23801,6 @@ impl<S: ResourceStorage<aeron_exclusive_publication_t>> AeronExclusivePublicatio
             }
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_exclusive_publication_t {
         let pointer = self.inner.get();
@@ -24058,7 +24091,13 @@ impl AeronFrameHeader<CResource<aeron_frame_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_frame_header_t>> AeronFrameHeader<S> {}
+impl<S: OwnerThread<aeron_frame_header_t>> AeronFrameHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronFrameHeader {}
 impl<S: ResourceStorage<aeron_frame_header_t>> AeronFrameHeader<S> {
     #[inline]
@@ -24080,11 +24119,6 @@ impl<S: ResourceStorage<aeron_frame_header_t>> AeronFrameHeader<S> {
     #[must_use]
     pub fn type_(&self) -> i16 {
         unsafe { self.get_inner_ref() }.type_.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_frame_header_t {
@@ -24271,7 +24305,13 @@ impl AeronHeader<CResource<aeron_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_header_t>> AeronHeader<S> {}
+impl<S: OwnerThread<aeron_header_t>> AeronHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronHeader {}
 impl<S: ResourceStorage<aeron_header_t>> AeronHeader<S> {
     #[inline]
@@ -24389,11 +24429,6 @@ impl<S: ResourceStorage<aeron_header_t>> AeronHeader<S> {
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_header_t {
@@ -24590,7 +24625,13 @@ impl AeronHeaderValuesFrame<CResource<aeron_header_values_frame_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_header_values_frame_t>> AeronHeaderValuesFrame<S> {}
+impl<S: OwnerThread<aeron_header_values_frame_t>> AeronHeaderValuesFrame<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronHeaderValuesFrame {}
 impl<S: ResourceStorage<aeron_header_values_frame_t>> AeronHeaderValuesFrame<S> {
     #[inline]
@@ -24637,11 +24678,6 @@ impl<S: ResourceStorage<aeron_header_values_frame_t>> AeronHeaderValuesFrame<S> 
     #[must_use]
     pub fn reserved_value(&self) -> i64 {
         unsafe { self.get_inner_ref() }.reserved_value.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_header_values_frame_t {
@@ -24867,7 +24903,13 @@ impl AeronHeaderValues<CResource<aeron_header_values_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_header_values_t>> AeronHeaderValues<S> {}
+impl<S: OwnerThread<aeron_header_values_t>> AeronHeaderValues<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronHeaderValues {}
 impl<S: ResourceStorage<aeron_header_values_t>> AeronHeaderValues<S> {
     #[inline]
@@ -24884,11 +24926,6 @@ impl<S: ResourceStorage<aeron_header_values_t>> AeronHeaderValues<S> {
     #[must_use]
     pub fn position_bits_to_shift(&self) -> usize {
         unsafe { self.get_inner_ref() }.position_bits_to_shift.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_header_values_t {
@@ -25084,7 +25121,13 @@ impl AeronIdleStrategy<CResource<aeron_idle_strategy_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_idle_strategy_t>> AeronIdleStrategy<S> {}
+impl<S: OwnerThread<aeron_idle_strategy_t>> AeronIdleStrategy<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronIdleStrategy {
     #[inline]
     #[doc = "# Safety"]
@@ -25196,11 +25239,6 @@ impl<S: ResourceStorage<aeron_idle_strategy_t>> AeronIdleStrategy<S> {
     #[must_use]
     pub fn init(&self) -> aeron_idle_strategy_init_func_t {
         unsafe { self.get_inner_ref() }.init.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_idle_strategy_t {
@@ -25410,7 +25448,13 @@ impl AeronImageConstants<CResource<aeron_image_constants_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_image_constants_t>> AeronImageConstants<S> {}
+impl<S: OwnerThread<aeron_image_constants_t>> AeronImageConstants<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronImageConstants {}
 impl<S: ResourceStorage<aeron_image_constants_t>> AeronImageConstants<S> {
     #[inline]
@@ -25470,11 +25514,6 @@ impl<S: ResourceStorage<aeron_image_constants_t>> AeronImageConstants<S> {
     #[must_use]
     pub fn subscriber_position_id(&self) -> i32 {
         unsafe { self.get_inner_ref() }.subscriber_position_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_image_constants_t {
@@ -26260,6 +26299,11 @@ impl<S: OwnerThread<aeron_image_t>> AeronImage<S> {
             }
         }
     }
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
 }
 impl AeronImage {}
 impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
@@ -26476,11 +26520,6 @@ impl<S: ResourceStorage<aeron_image_t>> AeronImage<S> {
             result.into()
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_image_t {
         let pointer = self.inner.get();
@@ -26636,7 +26675,13 @@ impl AeronIovec<CResource<aeron_iovec_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_iovec_t>> AeronIovec<S> {}
+impl<S: OwnerThread<aeron_iovec_t>> AeronIovec<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronIovec {}
 impl<S: ResourceStorage<aeron_iovec_t>> AeronIovec<S> {
     #[inline]
@@ -26660,11 +26705,6 @@ impl<S: ResourceStorage<aeron_iovec_t>> AeronIovec<S> {
     #[must_use]
     pub fn iov_len(&self) -> usize {
         unsafe { self.get_inner_ref() }.iov_len.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_iovec_t {
@@ -26889,7 +26929,13 @@ impl AeronIpcChannelParams<CResource<aeron_ipc_channel_params_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_ipc_channel_params_t>> AeronIpcChannelParams<S> {}
+impl<S: OwnerThread<aeron_ipc_channel_params_t>> AeronIpcChannelParams<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronIpcChannelParams {}
 impl<S: ResourceStorage<aeron_ipc_channel_params_t>> AeronIpcChannelParams<S> {
     #[inline]
@@ -26938,11 +26984,6 @@ impl<S: ResourceStorage<aeron_ipc_channel_params_t>> AeronIpcChannelParams<S> {
             value: Inline::new(unsafe { self.get_inner_ref() }.additional_params),
             _owner: std::marker::PhantomData,
         })
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_ipc_channel_params_t {
@@ -27135,14 +27176,15 @@ impl AeronLogBuffer<CResource<aeron_log_buffer_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_log_buffer_t>> AeronLogBuffer<S> {}
-impl AeronLogBuffer {}
-impl<S: ResourceStorage<aeron_log_buffer_t>> AeronLogBuffer<S> {
+impl<S: OwnerThread<aeron_log_buffer_t>> AeronLogBuffer<S> {
     #[doc = r" Borrow this handle without cloning its owner."]
     #[inline(always)]
     pub fn as_ref(&self) -> Ref<'_, Self> {
         Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
+}
+impl AeronLogBuffer {}
+impl<S: ResourceStorage<aeron_log_buffer_t>> AeronLogBuffer<S> {
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_log_buffer_t {
         let pointer = self.inner.get();
@@ -27427,7 +27469,13 @@ impl AeronLogbufferMetadata<CResource<aeron_logbuffer_metadata_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_logbuffer_metadata_t>> AeronLogbufferMetadata<S> {}
+impl<S: OwnerThread<aeron_logbuffer_metadata_t>> AeronLogbufferMetadata<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronLogbufferMetadata {}
 impl<S: ResourceStorage<aeron_logbuffer_metadata_t>> AeronLogbufferMetadata<S> {
     #[inline]
@@ -27631,11 +27679,6 @@ impl<S: ResourceStorage<aeron_logbuffer_metadata_t>> AeronLogbufferMetadata<S> {
     #[must_use]
     pub fn untethered_linger_timeout_ns(&self) -> i64 {
         unsafe { self.get_inner_ref() }.untethered_linger_timeout_ns.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_logbuffer_metadata_t {
@@ -27872,7 +27915,13 @@ impl AeronLossReporterEntry<CResource<aeron_loss_reporter_entry_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_loss_reporter_entry_t>> AeronLossReporterEntry<S> {}
+impl<S: OwnerThread<aeron_loss_reporter_entry_t>> AeronLossReporterEntry<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronLossReporterEntry {}
 impl<S: ResourceStorage<aeron_loss_reporter_entry_t>> AeronLossReporterEntry<S> {
     #[inline]
@@ -27904,11 +27953,6 @@ impl<S: ResourceStorage<aeron_loss_reporter_entry_t>> AeronLossReporterEntry<S> 
     #[must_use]
     pub fn stream_id(&self) -> i32 {
         unsafe { self.get_inner_ref() }.stream_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_loss_reporter_entry_t {
@@ -28137,7 +28181,13 @@ impl AeronLossReporter<CResource<aeron_loss_reporter_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_loss_reporter_t>> AeronLossReporter<S> {}
+impl<S: OwnerThread<aeron_loss_reporter_t>> AeronLossReporter<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronLossReporter {
     #[inline]
     pub fn resolve_filename(directory: &std::ffi::CStr, filename_buffer: &mut [u8]) -> Result<i32, AeronCError> {
@@ -28376,11 +28426,6 @@ impl<S: ResourceStorage<aeron_loss_reporter_t>> AeronLossReporter<S> {
             result.into()
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_loss_reporter_t {
         let pointer = self.inner.get();
@@ -28593,7 +28638,13 @@ impl AeronMappedBuffer<CResource<aeron_mapped_buffer_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_mapped_buffer_t>> AeronMappedBuffer<S> {}
+impl<S: OwnerThread<aeron_mapped_buffer_t>> AeronMappedBuffer<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronMappedBuffer {}
 impl<S: ResourceStorage<aeron_mapped_buffer_t>> AeronMappedBuffer<S> {
     #[inline]
@@ -28617,11 +28668,6 @@ impl<S: ResourceStorage<aeron_mapped_buffer_t>> AeronMappedBuffer<S> {
     #[must_use]
     pub fn length(&self) -> usize {
         unsafe { self.get_inner_ref() }.length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_mapped_buffer_t {
@@ -28835,7 +28881,13 @@ impl AeronMappedFile<CResource<aeron_mapped_file_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_mapped_file_t>> AeronMappedFile<S> {}
+impl<S: OwnerThread<aeron_mapped_file_t>> AeronMappedFile<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronMappedFile {}
 impl<S: ResourceStorage<aeron_mapped_file_t>> AeronMappedFile<S> {
     #[inline]
@@ -28949,11 +29001,6 @@ impl<S: ResourceStorage<aeron_mapped_file_t>> AeronMappedFile<S> {
                 return Ok(result);
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_mapped_file_t {
@@ -29176,7 +29223,13 @@ impl AeronMappedRawLog<CResource<aeron_mapped_raw_log_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_mapped_raw_log_t>> AeronMappedRawLog<S> {}
+impl<S: OwnerThread<aeron_mapped_raw_log_t>> AeronMappedRawLog<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronMappedRawLog {}
 impl<S: ResourceStorage<aeron_mapped_raw_log_t>> AeronMappedRawLog<S> {
     #[inline]
@@ -29287,11 +29340,6 @@ impl<S: ResourceStorage<aeron_mapped_raw_log_t>> AeronMappedRawLog<S> {
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_mapped_raw_log_t {
@@ -29513,7 +29561,13 @@ impl AeronNakHeader<CResource<aeron_nak_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_nak_header_t>> AeronNakHeader<S> {}
+impl<S: OwnerThread<aeron_nak_header_t>> AeronNakHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronNakHeader {}
 impl<S: ResourceStorage<aeron_nak_header_t>> AeronNakHeader<S> {
     #[inline]
@@ -29545,11 +29599,6 @@ impl<S: ResourceStorage<aeron_nak_header_t>> AeronNakHeader<S> {
     #[must_use]
     pub fn length(&self) -> i32 {
         unsafe { self.get_inner_ref() }.length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_nak_header_t {
@@ -29783,7 +29832,13 @@ impl AeronAvailableCounterPair<CResource<aeron_on_available_counter_pair_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_on_available_counter_pair_t>> AeronAvailableCounterPair<S> {}
+impl<S: OwnerThread<aeron_on_available_counter_pair_t>> AeronAvailableCounterPair<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronAvailableCounterPair {}
 impl<S: ResourceStorage<aeron_on_available_counter_pair_t>> AeronAvailableCounterPair<S> {
     #[inline]
@@ -29795,11 +29850,6 @@ impl<S: ResourceStorage<aeron_on_available_counter_pair_t>> AeronAvailableCounte
     #[must_use]
     pub fn clientd(&self) -> *mut ::std::os::raw::c_void {
         unsafe { self.get_inner_ref() }.clientd.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_on_available_counter_pair_t {
@@ -30036,7 +30086,13 @@ impl AeronCloseClientPair<CResource<aeron_on_close_client_pair_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_on_close_client_pair_t>> AeronCloseClientPair<S> {}
+impl<S: OwnerThread<aeron_on_close_client_pair_t>> AeronCloseClientPair<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronCloseClientPair {}
 impl<S: ResourceStorage<aeron_on_close_client_pair_t>> AeronCloseClientPair<S> {
     #[inline]
@@ -30048,11 +30104,6 @@ impl<S: ResourceStorage<aeron_on_close_client_pair_t>> AeronCloseClientPair<S> {
     #[must_use]
     pub fn clientd(&self) -> *mut ::std::os::raw::c_void {
         unsafe { self.get_inner_ref() }.clientd.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_on_close_client_pair_t {
@@ -30295,7 +30346,13 @@ impl AeronUnavailableCounterPair<CResource<aeron_on_unavailable_counter_pair_t>>
         }
     }
 }
-impl<S: OwnerThread<aeron_on_unavailable_counter_pair_t>> AeronUnavailableCounterPair<S> {}
+impl<S: OwnerThread<aeron_on_unavailable_counter_pair_t>> AeronUnavailableCounterPair<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronUnavailableCounterPair {}
 impl<S: ResourceStorage<aeron_on_unavailable_counter_pair_t>> AeronUnavailableCounterPair<S> {
     #[inline]
@@ -30307,11 +30364,6 @@ impl<S: ResourceStorage<aeron_on_unavailable_counter_pair_t>> AeronUnavailableCo
     #[must_use]
     pub fn clientd(&self) -> *mut ::std::os::raw::c_void {
         unsafe { self.get_inner_ref() }.clientd.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_on_unavailable_counter_pair_t {
@@ -30528,7 +30580,13 @@ impl AeronOptionHeader<CResource<aeron_option_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_option_header_t>> AeronOptionHeader<S> {}
+impl<S: OwnerThread<aeron_option_header_t>> AeronOptionHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronOptionHeader {}
 impl<S: ResourceStorage<aeron_option_header_t>> AeronOptionHeader<S> {
     #[inline]
@@ -30540,11 +30598,6 @@ impl<S: ResourceStorage<aeron_option_header_t>> AeronOptionHeader<S> {
     #[must_use]
     pub fn type_(&self) -> u16 {
         unsafe { self.get_inner_ref() }.type_.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_option_header_t {
@@ -30761,7 +30814,13 @@ impl AeronPerThreadError<CResource<aeron_per_thread_error_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_per_thread_error_t>> AeronPerThreadError<S> {}
+impl<S: OwnerThread<aeron_per_thread_error_t>> AeronPerThreadError<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronPerThreadError {}
 impl<S: ResourceStorage<aeron_per_thread_error_t>> AeronPerThreadError<S> {
     #[inline]
@@ -30778,11 +30837,6 @@ impl<S: ResourceStorage<aeron_per_thread_error_t>> AeronPerThreadError<S> {
     #[must_use]
     pub fn errmsg(&self) -> [::std::os::raw::c_char; 8192usize] {
         unsafe { self.get_inner_ref() }.errmsg.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_per_thread_error_t {
@@ -31037,7 +31091,13 @@ impl AeronPublicationConstants<CResource<aeron_publication_constants_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_publication_constants_t>> AeronPublicationConstants<S> {}
+impl<S: OwnerThread<aeron_publication_constants_t>> AeronPublicationConstants<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronPublicationConstants {}
 impl<S: ResourceStorage<aeron_publication_constants_t>> AeronPublicationConstants<S> {
     #[inline]
@@ -31112,11 +31172,6 @@ impl<S: ResourceStorage<aeron_publication_constants_t>> AeronPublicationConstant
     #[must_use]
     pub fn channel_status_indicator_id(&self) -> i32 {
         unsafe { self.get_inner_ref() }.channel_status_indicator_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_publication_constants_t {
@@ -31337,7 +31392,13 @@ impl AeronPublicationErrorValues<CResource<aeron_publication_error_values_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_publication_error_values_t>> AeronPublicationErrorValues<S> {}
+impl<S: OwnerThread<aeron_publication_error_values_t>> AeronPublicationErrorValues<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronPublicationErrorValues {}
 impl<S: ResourceStorage<aeron_publication_error_values_t>> AeronPublicationErrorValues<S> {
     #[inline]
@@ -31418,11 +31479,6 @@ impl<S: ResourceStorage<aeron_publication_error_values_t>> AeronPublicationError
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_publication_error_values_t {
@@ -31528,7 +31584,13 @@ impl<S: ResourceStorage<aeron_publication_t>> core::fmt::Debug for AeronPublicat
     }
 }
 impl AeronPublication<LiveCResource<aeron_publication_t>> {}
-impl<S: OwnerThread<aeron_publication_t>> AeronPublication<S> {}
+impl<S: OwnerThread<aeron_publication_t>> AeronPublication<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronPublication {
     #[inline]
     pub fn image_location(dst: &mut [u8], aeron_dir: &std::ffi::CStr, correlation_id: i64) -> Result<i32, AeronCError> {
@@ -31966,11 +32028,6 @@ impl<S: ResourceStorage<aeron_publication_t>> AeronPublication<S> {
             }
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_publication_t {
         let pointer = self.inner.get();
@@ -32260,7 +32317,13 @@ impl AeronResolutionHeaderIpv4<CResource<aeron_resolution_header_ipv4_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_resolution_header_ipv4_t>> AeronResolutionHeaderIpv4<S> {}
+impl<S: OwnerThread<aeron_resolution_header_ipv4_t>> AeronResolutionHeaderIpv4<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronResolutionHeaderIpv4 {}
 impl<S: ResourceStorage<aeron_resolution_header_ipv4_t>> AeronResolutionHeaderIpv4<S> {
     #[inline]
@@ -32292,11 +32355,6 @@ impl<S: ResourceStorage<aeron_resolution_header_ipv4_t>> AeronResolutionHeaderIp
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_resolution_header_ipv4_t {
@@ -32525,7 +32583,13 @@ impl AeronResolutionHeaderIpv6<CResource<aeron_resolution_header_ipv6_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_resolution_header_ipv6_t>> AeronResolutionHeaderIpv6<S> {}
+impl<S: OwnerThread<aeron_resolution_header_ipv6_t>> AeronResolutionHeaderIpv6<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronResolutionHeaderIpv6 {}
 impl<S: ResourceStorage<aeron_resolution_header_ipv6_t>> AeronResolutionHeaderIpv6<S> {
     #[inline]
@@ -32557,11 +32621,6 @@ impl<S: ResourceStorage<aeron_resolution_header_ipv6_t>> AeronResolutionHeaderIp
             log::info!("  -> {:?}", result);
             result.into()
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_resolution_header_ipv6_t {
@@ -32785,7 +32844,13 @@ impl AeronResolutionHeader<CResource<aeron_resolution_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_resolution_header_t>> AeronResolutionHeader<S> {}
+impl<S: OwnerThread<aeron_resolution_header_t>> AeronResolutionHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronResolutionHeader {}
 impl<S: ResourceStorage<aeron_resolution_header_t>> AeronResolutionHeader<S> {
     #[inline]
@@ -32807,11 +32872,6 @@ impl<S: ResourceStorage<aeron_resolution_header_t>> AeronResolutionHeader<S> {
     #[must_use]
     pub fn age_in_ms(&self) -> i32 {
         unsafe { self.get_inner_ref() }.age_in_ms.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_resolution_header_t {
@@ -33036,7 +33096,13 @@ impl AeronResponseSetupHeader<CResource<aeron_response_setup_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_response_setup_header_t>> AeronResponseSetupHeader<S> {}
+impl<S: OwnerThread<aeron_response_setup_header_t>> AeronResponseSetupHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronResponseSetupHeader {}
 impl<S: ResourceStorage<aeron_response_setup_header_t>> AeronResponseSetupHeader<S> {
     #[inline]
@@ -33058,11 +33124,6 @@ impl<S: ResourceStorage<aeron_response_setup_header_t>> AeronResponseSetupHeader
     #[must_use]
     pub fn response_session_id(&self) -> i32 {
         unsafe { self.get_inner_ref() }.response_session_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_response_setup_header_t {
@@ -33299,7 +33360,13 @@ impl AeronRttmHeader<CResource<aeron_rttm_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_rttm_header_t>> AeronRttmHeader<S> {}
+impl<S: OwnerThread<aeron_rttm_header_t>> AeronRttmHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronRttmHeader {}
 impl<S: ResourceStorage<aeron_rttm_header_t>> AeronRttmHeader<S> {
     #[inline]
@@ -33331,11 +33398,6 @@ impl<S: ResourceStorage<aeron_rttm_header_t>> AeronRttmHeader<S> {
     #[must_use]
     pub fn receiver_id(&self) -> i64 {
         unsafe { self.get_inner_ref() }.receiver_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_rttm_header_t {
@@ -33571,7 +33633,13 @@ impl AeronSetupHeader<CResource<aeron_setup_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_setup_header_t>> AeronSetupHeader<S> {}
+impl<S: OwnerThread<aeron_setup_header_t>> AeronSetupHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronSetupHeader {}
 impl<S: ResourceStorage<aeron_setup_header_t>> AeronSetupHeader<S> {
     #[inline]
@@ -33618,11 +33686,6 @@ impl<S: ResourceStorage<aeron_setup_header_t>> AeronSetupHeader<S> {
     #[must_use]
     pub fn ttl(&self) -> i32 {
         unsafe { self.get_inner_ref() }.ttl.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_setup_header_t {
@@ -33854,7 +33917,13 @@ impl AeronStatusMessageHeader<CResource<aeron_status_message_header_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_status_message_header_t>> AeronStatusMessageHeader<S> {}
+impl<S: OwnerThread<aeron_status_message_header_t>> AeronStatusMessageHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronStatusMessageHeader {}
 impl<S: ResourceStorage<aeron_status_message_header_t>> AeronStatusMessageHeader<S> {
     #[inline]
@@ -33916,11 +33985,6 @@ impl<S: ResourceStorage<aeron_status_message_header_t>> AeronStatusMessageHeader
             log::info!("  -> err_code = {:?}, result = {:?}", err_code, mut_result);
             Ok(mut_result)
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_status_message_header_t {
@@ -34152,18 +34216,19 @@ impl AeronStatusMessageOptionalHeader<CResource<aeron_status_message_optional_he
         }
     }
 }
-impl<S: OwnerThread<aeron_status_message_optional_header_t>> AeronStatusMessageOptionalHeader<S> {}
+impl<S: OwnerThread<aeron_status_message_optional_header_t>> AeronStatusMessageOptionalHeader<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronStatusMessageOptionalHeader {}
 impl<S: ResourceStorage<aeron_status_message_optional_header_t>> AeronStatusMessageOptionalHeader<S> {
     #[inline]
     #[must_use]
     pub fn group_tag(&self) -> i64 {
         unsafe { self.get_inner_ref() }.group_tag.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_status_message_optional_header_t {
@@ -34391,7 +34456,13 @@ impl AeronStrToPtrHashMapKey<CResource<aeron_str_to_ptr_hash_map_key_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_str_to_ptr_hash_map_key_t>> AeronStrToPtrHashMapKey<S> {}
+impl<S: OwnerThread<aeron_str_to_ptr_hash_map_key_t>> AeronStrToPtrHashMapKey<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronStrToPtrHashMapKey {}
 impl<S: ResourceStorage<aeron_str_to_ptr_hash_map_key_t>> AeronStrToPtrHashMapKey<S> {
     #[inline]
@@ -34416,11 +34487,6 @@ impl<S: ResourceStorage<aeron_str_to_ptr_hash_map_key_t>> AeronStrToPtrHashMapKe
     #[must_use]
     pub fn str_length(&self) -> usize {
         unsafe { self.get_inner_ref() }.str_length.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_str_to_ptr_hash_map_key_t {
@@ -34675,7 +34741,13 @@ impl AeronStrToPtrHashMap<CResource<aeron_str_to_ptr_hash_map_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_str_to_ptr_hash_map_t>> AeronStrToPtrHashMap<S> {}
+impl<S: OwnerThread<aeron_str_to_ptr_hash_map_t>> AeronStrToPtrHashMap<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronStrToPtrHashMap {}
 impl<S: ResourceStorage<aeron_str_to_ptr_hash_map_t>> AeronStrToPtrHashMap<S> {
     #[inline]
@@ -34714,11 +34786,6 @@ impl<S: ResourceStorage<aeron_str_to_ptr_hash_map_t>> AeronStrToPtrHashMap<S> {
     #[must_use]
     pub fn resize_threshold(&self) -> usize {
         unsafe { self.get_inner_ref() }.resize_threshold.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_str_to_ptr_hash_map_t {
@@ -34964,7 +35031,13 @@ impl AeronSubscriptionConstants<CResource<aeron_subscription_constants_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_subscription_constants_t>> AeronSubscriptionConstants<S> {}
+impl<S: OwnerThread<aeron_subscription_constants_t>> AeronSubscriptionConstants<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronSubscriptionConstants {}
 impl<S: ResourceStorage<aeron_subscription_constants_t>> AeronSubscriptionConstants<S> {
     #[inline]
@@ -35004,11 +35077,6 @@ impl<S: ResourceStorage<aeron_subscription_constants_t>> AeronSubscriptionConsta
     #[must_use]
     pub fn channel_status_indicator_id(&self) -> i32 {
         unsafe { self.get_inner_ref() }.channel_status_indicator_id.into()
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_subscription_constants_t {
@@ -35544,6 +35612,11 @@ impl<S: OwnerThread<aeron_subscription_t>> AeronSubscription<S> {
             }
         }
     }
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
 }
 impl AeronSubscription {}
 impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
@@ -35896,11 +35969,6 @@ impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
         vec.truncate(len);
         result
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_subscription_t {
         let pointer = self.inner.get();
@@ -36135,7 +36203,13 @@ impl Aeron<LiveCResource<aeron_t>> {
         Ok(result)
     }
 }
-impl<S: OwnerThread<aeron_t>> Aeron<S> {}
+impl<S: OwnerThread<aeron_t>> Aeron<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl Aeron {
     #[inline]
     #[doc = "Global file writing method, allows for interposition"]
@@ -38148,11 +38222,6 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
             }
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_t {
         let pointer = self.inner.get();
@@ -38392,7 +38461,13 @@ impl AeronUdpChannelParams<CResource<aeron_udp_channel_params_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_udp_channel_params_t>> AeronUdpChannelParams<S> {}
+impl<S: OwnerThread<aeron_udp_channel_params_t>> AeronUdpChannelParams<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronUdpChannelParams {}
 impl<S: ResourceStorage<aeron_udp_channel_params_t>> AeronUdpChannelParams<S> {
     #[inline]
@@ -38493,11 +38568,6 @@ impl<S: ResourceStorage<aeron_udp_channel_params_t>> AeronUdpChannelParams<S> {
             value: Inline::new(unsafe { self.get_inner_ref() }.additional_params),
             _owner: std::marker::PhantomData,
         })
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_udp_channel_params_t {
@@ -38714,7 +38784,13 @@ impl AeronUriParam<CResource<aeron_uri_param_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_uri_param_t>> AeronUriParam<S> {}
+impl<S: OwnerThread<aeron_uri_param_t>> AeronUriParam<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronUriParam {}
 impl<S: ResourceStorage<aeron_uri_param_t>> AeronUriParam<S> {
     #[inline]
@@ -38742,11 +38818,6 @@ impl<S: ResourceStorage<aeron_uri_param_t>> AeronUriParam<S> {
                     .unwrap_or("")
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_uri_param_t {
@@ -38975,7 +39046,13 @@ impl AeronUriParams<CResource<aeron_uri_params_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_uri_params_t>> AeronUriParams<S> {}
+impl<S: OwnerThread<aeron_uri_params_t>> AeronUriParams<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronUriParams {
     #[inline]
     #[doc = "# Safety"]
@@ -39213,11 +39290,6 @@ impl<S: ResourceStorage<aeron_uri_params_t>> AeronUriParams<S> {
             Ok(mut_result)
         }
     }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
-    }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_uri_params_t {
         let pointer = self.inner.get();
@@ -39418,7 +39490,13 @@ impl AeronUriStringBuilder<CResource<aeron_uri_string_builder_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_uri_string_builder_t>> AeronUriStringBuilder<S> {}
+impl<S: OwnerThread<aeron_uri_string_builder_t>> AeronUriStringBuilder<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronUriStringBuilder {}
 impl<S: ResourceStorage<aeron_uri_string_builder_t>> AeronUriStringBuilder<S> {
     #[inline]
@@ -39627,11 +39705,6 @@ impl<S: ResourceStorage<aeron_uri_string_builder_t>> AeronUriStringBuilder<S> {
                 return Ok(result);
             }
         }
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_uri_string_builder_t {
@@ -40145,7 +40218,13 @@ impl AeronUri<CResource<aeron_uri_t>> {
         }
     }
 }
-impl<S: OwnerThread<aeron_uri_t>> AeronUri<S> {}
+impl<S: OwnerThread<aeron_uri_t>> AeronUri<S> {
+    #[doc = r" Borrow this handle without cloning its owner."]
+    #[inline(always)]
+    pub fn as_ref(&self) -> Ref<'_, Self> {
+        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
+    }
+}
 impl AeronUri {
     #[inline]
     #[doc = "# Safety"]
@@ -40335,11 +40414,6 @@ impl<S: ResourceStorage<aeron_uri_t>> AeronUri<S> {
         };
         vec.truncate(len);
         result
-    }
-    #[doc = r" Borrow this handle without cloning its owner."]
-    #[inline(always)]
-    pub fn as_ref(&self) -> Ref<'_, Self> {
-        Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
     }
     #[inline(always)]
     pub fn get_inner(&self) -> *mut aeron_uri_t {

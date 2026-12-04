@@ -4994,8 +4994,10 @@ pub fn generate_rust_code(
         impl #class_name<#owner_storage> {
             #(#constructor)*
         }
+        // a lent handle must not reborrow itself as an owner-thread view
         impl<S: OwnerThread<#type_name>> #class_name<S> {
             #(#owner_thread_methods)*
+            #borrow_method
         }
         impl #class_name {
             #(#static_methods)*
@@ -5004,8 +5006,6 @@ pub fn generate_rust_code(
             #(#fields)*
             #(#methods)*
             #lifecycle_helpers
-
-            #borrow_method
 
             #[inline(always)]
             pub fn get_inner(&self) -> *mut #type_name {

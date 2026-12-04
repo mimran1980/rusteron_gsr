@@ -556,6 +556,20 @@ fn lent_image_cannot_poll() {}
 /// ```
 fn lent_image_cannot_read_the_position() {}
 
+/// A lent handle cannot reborrow itself as an owner-thread view.
+///
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscriptionLent<'_>) { let _ = subscription.as_ref().poll_fn(|_, _| {}, 1); }
+/// ```
+fn lent_subscription_cannot_reborrow_to_poll() {}
+
+/// ```compile_fail,E0599
+/// # use rusteron_client::*;
+/// fn check(image: &AeronImageLent<'_>) { image.as_ref().position(); }
+/// ```
+fn lent_image_cannot_reborrow_to_read_the_position() {}
+
 /// ```compile_fail,E0599
 /// # use rusteron_client::*;
 /// fn check() {

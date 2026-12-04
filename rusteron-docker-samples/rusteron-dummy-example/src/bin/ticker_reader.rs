@@ -78,12 +78,12 @@ fn main() -> Result<()> {
                                 break;
                             }
                         }
-                        info!(
-                            "replay merge finished [merged={}, count={count}, bytes={bytes}]",
-                            merge.is_merged()
-                        );
+                        let merged = merge.is_merged();
+                        info!("replay merge finished [merged={merged}, count={count}, bytes={bytes}]");
+                        // the merge borrows the subscription, so it drops before the subscription moves
+                        drop(merge);
                         // once merged the subscription is on the live stream, so keep reading it as the live one
-                        if merge.is_merged() {
+                        if merged {
                             live_subscription = Some(subscription);
                         }
                     }
