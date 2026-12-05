@@ -539,58 +539,6 @@ impl<T: NativeResource> OwnerThread<T> for Inline<T> {}
 impl<T: NativeResource> OwnerThread<T> for ScopedInline<'_, T> {}
 impl<T: NativeResource> OwnerThread<T> for Borrowed<T> {}
 
-/// An owning handle that must not outlive a borrow of `P`, such as an image retained from a
-/// subscription, which must meanwhile stay on this thread. It derefs to the borrowed form,
-/// which has no `Clone`, so the owner cannot leave the borrow
-pub struct Tied<'a, T: ResourceHandle, P> {
-    // Declared first, so it drops before the owner it points into
-    view: T::Borrowed,
-    owner: T,
-    _parent: std::marker::PhantomData<&'a P>,
-}
-#[allow(private_bounds)]
-impl<'a, T: ResourceHandleExt, P> Tied<'a, T, P> {
-    /// # Safety
-    /// `owner` keeps its native object at a fixed address until it drops
-    #[allow(dead_code)]
-    #[inline]
-    pub(crate) unsafe fn new(owner: T, _parent: &'a P) -> Self {
-        // SAFETY: `owner` lives in this struct and outlives `view`, as the caller ensures
-        let view = T::from_borrowed(unsafe { Borrowed::new(owner.resource().get()) });
-        Self {
-            view,
-            owner,
-            _parent: std::marker::PhantomData,
-        }
-    }
-}
-impl<T: ResourceHandle, P> Tied<'_, T, P> {
-    /// The owning handle, free of the borrow
-    ///
-    /// # Safety
-    /// The reason for the borrow still holds: see the method that returned this, such as
-    /// `AeronSubscription::image_at_index`.
-    #[inline]
-    pub unsafe fn into_inner(self) -> T {
-        self.owner
-    }
-}
-impl<T: ResourceHandle, P> std::ops::Deref for Tied<'_, T, P> {
-    type Target = T::Borrowed;
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        &self.view
-    }
-}
-impl<T: ResourceHandle, P> std::fmt::Debug for Tied<'_, T, P>
-where
-    T::Borrowed: std::fmt::Debug,
-{
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        self.view.fmt(f)
-    }
-}
-
 /// Storage allowed for audited shared wrappers. Retained dependencies and cleanup
 /// must also be safe to use and drop across threads.
 #[doc(hidden)]
@@ -711,6 +659,10 @@ pub struct ManagedCResource<T: NativeResource> {
     frozen: std::sync::atomic::AtomicBool,
     operation: std::sync::atomic::AtomicBool,
     started: std::sync::atomic::AtomicBool,
+    /// Set by a `start(true)` that succeeded, such as the driver's: the caller then owns the
+    /// main loop, which Aeron C does not record. Only the media driver crate uses it
+    #[allow(dead_code)]
+    manual_main_loop: std::sync::atomic::AtomicBool,
 }
 
 struct ResourceDependency<E: ?Sized> {
@@ -757,6 +709,7 @@ impl<T: NativeResource> ManagedCResource<T> {
             frozen: std::sync::atomic::AtomicBool::new(false),
             operation: std::sync::atomic::AtomicBool::new(false),
             started: std::sync::atomic::AtomicBool::new(false),
+            manual_main_loop: std::sync::atomic::AtomicBool::new(false),
         })
     }
 

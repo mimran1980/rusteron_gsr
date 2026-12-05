@@ -137,7 +137,7 @@ fn main() {
 #[inline]
 fn round_trip(
     publication: &AeronExclusivePublication,
-    image: &AeronImageRef,
+    image: &AeronImage,
     buffer: &mut [u8; MESSAGE_LENGTH],
     mut record: impl FnMut(u64),
 ) {

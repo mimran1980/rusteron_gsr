@@ -33,10 +33,10 @@ pub fn run_ping(
     println!("PING: pong publisher {:?} {PONG_STREAM_ID}", channels.pong);
     println!("PING: ping subscriber {:?} {PING_STREAM_ID}", channels.ping);
 
-    let image = wait_for_pong(&publication, &subscription, connect_timeout)?;
+    let mut image = wait_for_pong(&publication, &subscription, connect_timeout)?;
     let mut buffer = [0u8; MESSAGE_LENGTH];
     c.bench_function(name, |b| {
-        b.iter(|| record_rtt(&publication, &image, &mut buffer).expect("round trip"));
+        b.iter(|| record_rtt(&publication, &mut image, &mut buffer).expect("round trip"));
     });
     Ok(())
 }
@@ -92,11 +92,11 @@ fn connect(
 }
 
 /// Both directions must be up: our pings reach pong, and pong's echoes reach our image.
-fn wait_for_pong<'a>(
+fn wait_for_pong(
     publication: &AeronExclusivePublication,
-    subscription: &'a AeronSubscription,
+    subscription: &AeronSubscription,
     timeout: Duration,
-) -> Result<Tied<'a, AeronImage, AeronSubscription>, Box<dyn Error>> {
+) -> Result<AeronImage, Box<dyn Error>> {
     let deadline = Instant::now() + timeout;
     loop {
         if publication.is_connected()
@@ -131,7 +131,7 @@ fn echo(publication: &AeronExclusivePublication, buffer: &[u8]) -> Result<(), Bo
 #[inline]
 fn record_rtt(
     publication: &AeronExclusivePublication,
-    image: &AeronImageRef,
+    image: &mut AeronImage,
     buffer: &mut [u8],
 ) -> Result<(), Box<dyn Error>> {
     let mut idle = BusySpinIdleStrategy::new();

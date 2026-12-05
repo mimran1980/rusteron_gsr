@@ -15,12 +15,12 @@ explicit type annotations and low-level FFI access.
 | Function arguments annotated as the default owning wrapper | Add a storage parameter if the function should also accept borrowed views |
 | Cloning an Archive context or native assembler | Keep one owner. Borrow it, or share a newly created context through `Rc` during setup |
 | Cloning a subscription | Keep one owner and move it to the thread that polls it |
-| `AeronArchiveReplayMerge::new(&subscription, &archive, ...)` | Pass `archive` by value. Pass `archive.clone()` if you use the archive after the merge, and leave it idle until the merge drops. The merge comes back as a `Tied` guard that borrows the subscription until it drops |
+| `AeronArchiveReplayMerge::new(&subscription, &archive, ...)` | Pass `archive` by value. Pass `archive.clone()` if you use the archive after the merge, and leave it idle until the merge drops |
 | Cloning a recording descriptor poller | Keep one mutable owner. `poll()` takes `&mut self` and needs a consumer installed by `reset()` |
 | `close()` or `delete()` followed by reuse | These consume the owning handle. Use another owning clone if supported |
 | `From<*mut T>`, `From<native_struct>` or implicit native struct `Deref` | Use the documented unsafe constructors or explicit field getters |
 | Holding a configuration string across a setter | Use the `unsafe` getter's `&str` straight away, or call `_owned()` for a copy |
-| Raw counter addresses used as references | Use `get_counter_value()` to read; `addr_atomic()` is `unsafe` |
+| Raw counter addresses used as references | Use `addr_atomic()`. On `AeronCountersReader` it can only `load` |
 | `find_recording` or `collect_recordings` predicates reading `d.stream_id` | Call the getters, e.g. `d.stream_id()`. The predicate sees the borrowed descriptor, and only matches are copied into a `RecordingDescriptor` |
 | `timestamp_offset_reserved("...")` | Use `media_rcv_timestamp_offset("reserved")`, `channel_rcv_timestamp_offset("reserved")` or `channel_snd_timestamp_offset("reserved")`. Aeron defines `reserved` as a value, not a key |
 | Exhaustive matches on public Rust enums | Add a fallback arm. The enums are `#[non_exhaustive]` |
@@ -367,12 +367,13 @@ polls it. A retained image from
 [thread safety](thread-safety.md#native-contracts-and-wrapper-traits).
 
 Configure contexts before native initialization. Later setters return an error,
-or panic if the signature has no error result. Enabling the agent invoker and
-`main_idle_strategy()` are `unsafe`: in agent-invoker mode, `main_do_work()` must
-not overlap with registration or cleanup, which `Aeron: Sync` cannot check. See
+or panic if the signature has no error result. Enabling the agent invoker is
+`unsafe`: in agent-invoker mode, `main_do_work()` must not overlap with
+registration or cleanup, which `Aeron: Sync` cannot check. Outside that mode
+`main_idle_strategy()` does nothing. See
 [client agent invoker](thread-safety.md#client-agent-invoker).
-`AeronDriver::main_do_work()` and `main_idle_strategy()` are `unsafe` too: call them
-only after `start(true)`, from the thread that runs the main loop.
+`AeronDriver::main_do_work()` returns an error, and `main_idle_strategy()` does
+nothing, unless `start(true)` succeeded on the owning handle.
 
 To share a client or regular publication, put it in an `Arc` or clone it. See
 [sharing across threads](client-guide.md#sharing-across-threads) for an example
@@ -663,9 +664,10 @@ alive. Raw output-parameter variants such as `get_buffers_into()` need `unsafe`
 when their output borrows native memory. Pointer-free header snapshots are
 independent values.
 
-`addr()` on a counter returns a raw pointer. Read a counter with
-`get_counter_value()`. `addr_atomic()` is `unsafe`: Aeron C reads counters with
-plain loads, so only load through it, or store only to a counter you own.
+`addr()` on a counter returns a raw pointer. Use `addr_atomic()` with an explicit
+atomic ordering for safe concurrent access. On `AeronCountersReader` it returns an
+`AeronCounterLoad`, which can only `load`: Aeron C reads counters with plain loads,
+so only a counter's owner may store to it, through `AeronCounter::addr_atomic()`.
 
 ## Archive ownership and strings
 

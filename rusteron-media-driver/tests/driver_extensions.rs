@@ -25,9 +25,8 @@ fn manual_work_errors_leave_message_capture_to_the_caller() {
     let raw = driver.get_inner();
     driver.start(true).unwrap();
 
-    // SAFETY: INVOKER has no background runner, and `start(true)` left the main loop
-    // to this thread. Replace the work callback for one call, then restore it before
-    // assertions or shutdown.
+    // SAFETY: INVOKER has no background runner. Replace the work callback on
+    // this thread for one call, then restore it before assertions or shutdown.
     let error = unsafe {
         native::aeron_err_set(
             22,

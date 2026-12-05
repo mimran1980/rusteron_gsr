@@ -21,12 +21,16 @@ local until reviewed.
 - `AeronSubscription` is `Send` but not `Sync`. Create it on one thread and move it to
   the thread that polls it. Exclusive publications and images stay local.
 - A retained image from `image_at_index` or `image_by_session_id` keeps the
-  subscription's native object alive. Aeron C reads and writes the image position
-  without synchronisation, so the image must stay on the subscription's thread. Both
-  getters, and `AeronArchiveReplayMerge::new`, return a `Tied` guard that borrows the
-  subscription, so the compiler stops the subscription moving while the image lives.
-  `unsafe into_inner()` drops that check. Polling an image inside a poll of its own
-  subscription delivers fragments twice.
+  subscription's native object alive. The image is not `Send`, but nothing stops the
+  subscription moving to another thread. Never poll the image, or read its position,
+  while another thread polls the subscription: Aeron C reads and writes the image
+  position without synchronisation, so that is a data race, which in practice delivers
+  fragments twice or skips them. Polling an image inside a poll of its own subscription
+  also delivers fragments twice.
+- While an `AeronArchiveReplayMerge` lives, poll its subscription only through the
+  merge, on the merge's thread. Polling the subscription on another thread meanwhile is
+  a use-after-free: the merge moves the image list on, and the conductor frees an image
+  the other thread is still reading. The compiler does not catch this.
 - Image callbacks run on the client conductor thread while your thread polls. The
   `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` they receive offer only what
   is safe there: constants, `is_closed`, end-of-stream and status reads. Polls,
@@ -39,8 +43,9 @@ local until reviewed.
   clones of a context cannot change it afterwards. If client initialisation fails,
   the context can be changed and used again.
 - `AeronDriver` has one owner and is not `Send`, `Sync` or `Clone`. After `start(true)`,
-  the owning thread calls `main_do_work` and `main_idle_strategy`, which are `unsafe`
-  because Aeron C does not check how the driver was started. Strategy callbacks split
+  the owning thread calls `main_do_work` and `main_idle_strategy`. Aeron C does not check
+  how the driver was started, so Rust does: otherwise `main_do_work` returns an error and
+  `main_idle_strategy` does nothing. Strategy callbacks split
   mutable agent state from concurrent `Shared` reads. See [driver extensions](driver-extensions.md).
 - The client background conductor needs no manual calls. In agent-invoker mode, follow
   the [client agent-invoker rules](#client-agent-invoker).
@@ -68,10 +73,10 @@ Do all of these on one thread, or behind your own lock:
 
 `Aeron` is still `Send + Sync` in this mode, so the compiler cannot catch a
 violation. `set_use_conductor_agent_invoker` is therefore `unsafe`: the call is your
-promise to follow these rules. `main_idle_strategy` is `unsafe` too, and is only for
-agent-invoker mode: otherwise the background conductor thread uses the same idle
-strategy state. Offers on regular publications are safe from any thread. If several
-threads need to add or close resources, use the background conductor instead.
+promise to follow these rules. Outside agent-invoker mode `main_idle_strategy` does
+nothing, because the background conductor thread owns the idle strategy state. Offers
+on regular publications are safe from any thread. If several threads need to add or
+close resources, use the background conductor instead.
 
 ```rust,ignore
 // SAFETY: this thread drives the conductor and makes every add and close
@@ -79,8 +84,7 @@ unsafe { context.set_use_conductor_agent_invoker(true)? };
 let client = Aeron::new(&context)?;
 loop {
     let work = client.main_do_work()?;
-    // SAFETY: agent-invoker mode, on the thread that calls main_do_work
-    unsafe { client.main_idle_strategy(work) };
+    client.main_idle_strategy(work);
 }
 ```
 
@@ -201,8 +205,9 @@ context.set_error_handler(Some(callback.clone()))?;
 - In agent-invoker mode, keep conductor work, registration and cleanup on one thread.
   Prefer the background conductor when several threads share a client.
 - Counter `addr()` returns a raw pointer. Read counters with `get_counter_value()`.
-  `AeronCountersReader::addr_atomic` checks the counter id but is `unsafe`: Aeron C
-  reads counters with plain loads, so store only to a counter you own.
+  `AeronCountersReader::addr_atomic` checks the counter id and returns a view that can
+  only `load`: Aeron C reads counters with plain loads, so a store into a counter you do
+  not own races them. Write your own counters with `AeronCounter::addr_atomic`.
 - Inside a poll handler or a `for_each_image` closure, do not call `poll`,
   `image_count`, `is_connected` or `for_each_image` on the same subscription. Aeron C
   lets the conductor free the image list the outer call is still walking once an inner

@@ -700,17 +700,26 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     fn uses_agent_invoker(&self) -> bool {
         self.context().get_use_conductor_agent_invoker()
     }
+
+    /// Run the conductor idle strategy for `work_count`, in agent-invoker mode only, on the
+    /// thread that calls [`Self::main_do_work`]. Otherwise it does nothing: the background
+    /// conductor thread owns the idle strategy state, and Aeron C does not check the mode.
+    #[inline]
+    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) {
+        if !self.uses_agent_invoker() {
+            return;
+        }
+        #[cfg(feature = "log-c-bindings")]
+        log::info!("{}(client, work_count = {})", stringify!(aeron_main_idle_strategy), work_count);
+        // SAFETY: the handle keeps the client alive
+        unsafe { aeron_main_idle_strategy(self.get_inner(), work_count) }
+    }
 }
 
 impl AeronSubscription {
     /// A retained image handle for `index`, or `None` when no such image exists.
     ///
-    /// The image shares the subscriber position with the subscription, and Aeron C reads and
-    /// writes it without synchronisation in `poll`, `position` and `reject`. So the image
-    /// borrows the subscription, which cannot move to another thread meanwhile, and derefs to
-    /// [`AeronImageRef`]. [`Tied::into_inner`] gives the owning [`AeronImage`], unchecked.
-    ///
-    /// The image releases the native image when it drops. Until then the image
+    /// The returned [`AeronImage`] releases the image when it drops. Until then the image
     /// stays valid even once it becomes unavailable: [`AeronImage::is_closed`] turns true,
     /// polling reads nothing more, and its log buffer stays mapped. The image keeps the
     /// native subscription open, so [`Self::close`] waits for the image to drop
@@ -720,28 +729,29 @@ impl AeronSubscription {
     /// inside a poll of another handle to the same image or of its subscription: that
     /// delivers fragments twice. Aeron Java and C++ do not check for this either
     ///
+    /// Danger, not checked: the image is not `Send`, but the subscription can still move to
+    /// another thread while the image lives. Never poll the image, or read its position, on
+    /// this thread while another thread polls the subscription. Aeron C reads and writes the
+    /// image position without synchronisation, so that is a data race: undefined behaviour,
+    /// which in practice delivers fragments twice or skips them
+    ///
     /// The image is one publisher session: a publisher that reconnects with a new session
     /// is a new image, so poll the subscription, or fetch the new image, to follow it. To
     /// keep an image passed to an image callback, whose arguments are valid only during the
     /// call, retain it here (or with [`Self::image_by_session_id`]) on your own subscription.
-    ///
-    /// The owning image from [`Tied::into_inner`] and its clones are not `Send`: use them
-    /// only while the subscription is used on this thread too, never after it moves to
-    /// another thread and never while another thread polls it. Otherwise the threads race,
-    /// which is undefined behaviour
-    pub fn image_at_index(&self, index: usize) -> Option<Tied<'_, AeronImage, Self>> {
+    pub fn image_at_index(&self, index: usize) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_at_index(self.get_inner(), index) };
         self.wrap_retained_image(image)
     }
 
     /// A retained image handle for `session_id`, or `None` when no such image exists.
-    /// Same borrow and automatic-release semantics as [`Self::image_at_index`].
-    pub fn image_by_session_id(&self, session_id: i32) -> Option<Tied<'_, AeronImage, Self>> {
+    /// Same automatic-release semantics and danger as [`Self::image_at_index`].
+    pub fn image_by_session_id(&self, session_id: i32) -> Option<AeronImage> {
         let image = unsafe { aeron_subscription_image_by_session_id(self.get_inner(), session_id) };
         self.wrap_retained_image(image)
     }
 
-    fn wrap_retained_image(&self, image: *mut aeron_image_t) -> Option<Tied<'_, AeronImage, Self>> {
+    fn wrap_retained_image(&self, image: *mut aeron_image_t) -> Option<AeronImage> {
         if image.is_null() {
             return None;
         }
@@ -759,11 +769,9 @@ impl AeronSubscription {
             false,
         )
         .ok()?;
-        let image = AeronImage {
+        Some(AeronImage {
             inner: CResource::new(ResourceRef::new(resource)).into(),
-        };
-        // SAFETY: a retained image stays at its address until its last owner releases it
-        Some(unsafe { Tied::new(image, self) })
+        })
     }
 
     /// Borrow-scoped iteration over the current images, with zero retain/release bookkeeping.
@@ -1061,24 +1069,40 @@ impl AeronCountersReader {
         .len();
 }
 
-impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
-    /// Atomic access to a counter value. The reader keeps its backing mapping alive. To read a
-    /// value, [`Self::get_counter_value`] is safe.
-    ///
-    /// # Safety
-    /// Only load from it, or store to a counter this code owns and nothing else writes. Other
-    /// counters belong to their owners: Aeron C reads an image's subscriber position, for
-    /// example, with a plain load on the polling thread and indexes its term buffers with it,
-    /// so a store races that read and a bad value reads outside the buffers.
+/// A counter value seen through the counters reader, which can only be loaded. Other counters
+/// belong to their owners: Aeron C reads an image's subscriber position, for example, with a
+/// plain load on the polling thread and indexes its term buffers with it, so a store through
+/// the reader could race that read and make it read outside the buffers. To write a counter
+/// you own, use [`AeronCounter::addr_atomic`].
+#[repr(transparent)]
+pub struct AeronCounterLoad(std::sync::atomic::AtomicI64);
+
+impl AeronCounterLoad {
+    /// Load the value, as [`std::sync::atomic::AtomicI64::load`].
     #[inline]
-    pub unsafe fn addr_atomic(&self, counter_id: i32) -> &std::sync::atomic::AtomicI64 {
+    pub fn load(&self, order: std::sync::atomic::Ordering) -> i64 {
+        self.0.load(order)
+    }
+}
+
+impl std::fmt::Debug for AeronCounterLoad {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
+    /// Atomic load access to a counter value. The reader keeps its backing mapping alive.
+    #[inline]
+    pub fn addr_atomic(&self, counter_id: i32) -> &AeronCounterLoad {
         assert!(
             counter_id >= 0 && counter_id <= self.max_counter_id(),
             "invalid counter id"
         );
         // SAFETY: Aeron aligns counter values to cache lines. The bounds check
-        // keeps the pointer in the mapped values buffer.
-        unsafe { std::sync::atomic::AtomicI64::from_ptr(self.addr(counter_id)) }
+        // keeps the pointer in the mapped values buffer. `AeronCounterLoad` is a transparent
+        // `AtomicI64`, which has the layout of `i64`.
+        unsafe { &*self.addr(counter_id).cast::<AeronCounterLoad>() }
     }
 
     /// Find the first counter of `type_id` whose key matches `predicate`.
@@ -2649,20 +2673,35 @@ impl<F: FnMut(&[u8], &AeronHeader<Borrowed<aeron_header_t>>) -> aeron_controlled
 }
 
 
-// Hand-written so the main loop calls are `unsafe`: Aeron C checks neither how the driver was
-// started nor which thread runs the conductor, and nothing in the signatures shows it.
+// Hand-written so the main loop calls check how the driver was started: Aeron C checks neither
+// the start mode nor which thread runs the conductor.
 impl<S: ResourceStorage<aeron_driver_t>> AeronDriver<S> {
-    /// Call the conductor (or shared) duty cycle once.
-    ///
-    /// # Safety
-    /// `start(true)` must have succeeded on this driver, which is still open, and no other
-    /// main loop call may be running. After `start(false)` this races the conductor thread
-    /// that Aeron started; `start` refuses a second call, so that thread cannot appear later.
+    /// Whether `start(true)` succeeded on this owning handle, so the caller runs the main loop.
+    /// The driver is neither `Send` nor `Sync`, so the owner's thread makes every call.
     #[inline]
-    pub unsafe fn main_do_work(&self) -> Result<i32, AeronCError> {
+    fn owns_main_loop(&self) -> bool {
+        self.inner
+            .as_owned()
+            .is_some_and(|owner| owner.manual_main_loop.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    /// Call the conductor (or shared) duty cycle once. Do not call it from an extension or
+    /// callback that the duty cycle itself runs: nothing checks that re-entry.
+    ///
+    /// # Errors
+    /// Returns an error unless `start(true)` succeeded on this owning handle: after
+    /// `start(false)`, Aeron C's conductor thread runs the duty cycle.
+    #[inline]
+    pub fn main_do_work(&self) -> Result<i32, AeronCError> {
+        if !self.owns_main_loop() {
+            return Err(AeronCError::with_message(
+                -1,
+                "main_do_work requires start(true) on the owning driver handle",
+            ));
+        }
         #[cfg(feature = "log-c-bindings")]
         log::info!("{}(driver)", stringify!(aeron_driver_main_do_work));
-        // SAFETY: the handle keeps the driver alive, and the caller owns the main loop
+        // SAFETY: the handle keeps the driver alive
         let result = unsafe { aeron_driver_main_do_work(self.get_inner()) };
         #[cfg(feature = "log-c-bindings")]
         log::info!("  -> {:?}", result);
@@ -2673,16 +2712,16 @@ impl<S: ResourceStorage<aeron_driver_t>> AeronDriver<S> {
         }
     }
 
-    /// Run the conductor (or shared) idle strategy for `work_count`.
-    ///
-    /// # Safety
-    /// The same rule as [`Self::main_do_work`]: the idle strategy state belongs to the thread
-    /// that runs the main loop.
+    /// Run the conductor (or shared) idle strategy for `work_count`. It does nothing unless
+    /// `start(true)` succeeded on this owning handle, as for [`Self::main_do_work`].
     #[inline]
-    pub unsafe fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) {
+    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) {
+        if !self.owns_main_loop() {
+            return;
+        }
         #[cfg(feature = "log-c-bindings")]
         log::info!("{}(driver, work_count = {})", stringify!(aeron_driver_main_idle_strategy), work_count);
-        // SAFETY: the handle keeps the driver alive, and the caller owns the main loop
+        // SAFETY: the handle keeps the driver alive
         unsafe { aeron_driver_main_idle_strategy(self.get_inner(), work_count) }
     }
 }

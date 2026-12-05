@@ -62,10 +62,7 @@ fn client(dir: &str) -> Result<Aeron, AeronCError> {
     Ok(client)
 }
 
-fn image<'a>(
-    subscription: &'a AeronSubscription,
-    running: &AtomicBool,
-) -> Result<Tied<'a, AeronImage, AeronSubscription>, Box<dyn Error>> {
+fn image(subscription: &AeronSubscription, running: &AtomicBool) -> Result<AeronImage, Box<dyn Error>> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Some(image) = subscription.image_at_index(0) {

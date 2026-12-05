@@ -412,14 +412,6 @@ fn cnc_read_lends_a_shared_handle() {}
 /// ```
 fn agent_invoker_opt_in_requires_unsafe() {}
 
-/// The idle strategy state also belongs to the background conductor thread.
-///
-/// ```compile_fail,E0133
-/// # use rusteron_client::*;
-/// fn check(client: &Aeron) { client.main_idle_strategy(0); }
-/// ```
-fn client_idle_strategy_requires_unsafe() {}
-
 /// ```no_run
 /// # use rusteron_client::*;
 /// fn check(context: &AeronContext) -> Result<(), AeronCError> {
@@ -427,15 +419,13 @@ fn client_idle_strategy_requires_unsafe() {}
 ///     unsafe { context.set_use_conductor_agent_invoker(true)? };
 ///     let client = Aeron::new(context)?;
 ///     let work = client.main_do_work()?;
-///     // SAFETY: agent-invoker mode, on the thread that calls main_do_work
-///     unsafe { client.main_idle_strategy(work) };
+///     client.main_idle_strategy(work);
 ///     Ok(())
 /// }
 /// ```
 fn agent_invoker_compiles_inside_unsafe() {}
 
-/// A retained image shares its position with the subscription, which may move to another
-/// thread, so the image borrows the subscription and stays on its thread.
+/// A retained image is an owned handle that is not `Send`, so it stays on its thread.
 ///
 /// ```no_run
 /// # use rusteron_client::*;
@@ -450,16 +440,6 @@ fn agent_invoker_compiles_inside_unsafe() {}
 /// ```
 fn retained_image_is_safe_while_it_borrows_the_subscription() {}
 
-/// ```compile_fail,E0505
-/// # use rusteron_client::*;
-/// fn check(subscription: AeronSubscription) {
-///     let image = subscription.image_at_index(0);
-///     std::thread::spawn(move || drop(subscription));
-///     drop(image);
-/// }
-/// ```
-fn retained_image_keeps_the_subscription_on_its_thread() {}
-
 /// ```compile_fail,E0277
 /// # use rusteron_client::*;
 /// fn check(subscription: &AeronSubscription) {
@@ -470,24 +450,6 @@ fn retained_image_keeps_the_subscription_on_its_thread() {}
 /// }
 /// ```
 fn retained_image_stays_on_its_thread() {}
-
-/// The image derefs to the borrowed form, which has no `Clone`, so no owner leaves the borrow.
-///
-/// ```compile_fail,E0599
-/// # use rusteron_client::*;
-/// fn check(subscription: &AeronSubscription) -> Option<AeronImage> {
-///     subscription.image_at_index(0).map(|image| (*image).clone())
-/// }
-/// ```
-fn retained_image_cannot_be_cloned_out() {}
-
-/// ```compile_fail,E0133
-/// # use rusteron_client::*;
-/// fn check(subscription: &AeronSubscription) -> Option<AeronImage> {
-///     subscription.image_at_index(0).map(|image| image.into_inner())
-/// }
-/// ```
-fn retained_image_owner_requires_unsafe() {}
 
 /// Image callbacks run on the client conductor thread while the application polls the
 /// subscription, so the subscription and image they lend cannot consume: polling, reading the
@@ -639,14 +601,32 @@ fn owned_handles_consume_and_lent_ones_read_constants() {}
 /// ```
 fn owner_thread_borrows_consume() {}
 
+/// Only the subscription and image can be lent, so other handles borrow on any storage.
+///
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn borrow<S: ResourceStorage<bindings::aeron_publication_t>>(publication: &AeronPublication<S>) -> i64 {
+///     publication.as_ref().position()
+/// }
+/// ```
+fn handles_that_cannot_be_lent_borrow_on_any_storage() {}
+
 /// Reading a counter is safe; writing one through the reader could corrupt a counter that
 /// another component owns, such as an image's subscriber position.
 ///
-/// ```compile_fail,E0133
+/// ```compile_fail,E0599
 /// # use rusteron_client::*;
-/// fn check(reader: &AeronCountersReader) { reader.addr_atomic(0); }
+/// fn check(reader: &AeronCountersReader) { reader.addr_atomic(0).store(-1, std::sync::atomic::Ordering::Release); }
 /// ```
-fn counters_reader_atomic_requires_unsafe() {}
+fn counters_reader_atomic_cannot_store() {}
+
+/// The same call with `load` compiles, so `store` is the only failure above.
+///
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(reader: &AeronCountersReader) -> i64 { reader.addr_atomic(0).load(std::sync::atomic::Ordering::Acquire) }
+/// ```
+fn counters_reader_atomic_loads() {}
 
 /// ```no_run
 /// # use rusteron_client::*;

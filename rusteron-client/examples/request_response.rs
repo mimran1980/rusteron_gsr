@@ -77,7 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .poll_blocking(Duration::from_secs(5))?;
 
             // declared after the subscription, so the retained images drop before it closes
-            let mut clients: Vec<Client<'_>> = Vec::new();
+            let mut clients: Vec<Client> = Vec::new();
             let mut reply = Vec::new();
             while running.load(Ordering::Acquire) {
                 let arrived = std::mem::take(&mut *new_clients.lock().unwrap());
@@ -210,8 +210,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// A connected requester: its request image, and the response publication keyed by the
 /// image's correlation id, added without blocking the server loop.
-struct Client<'a> {
-    image: Tied<'a, AeronImage, AeronSubscription>,
+struct Client {
+    image: AeronImage,
     pending: Option<AeronAsyncAddPublication>,
     publication: Option<AeronPublication>,
 }

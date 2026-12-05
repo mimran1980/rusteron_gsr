@@ -249,7 +249,7 @@ fn block_poll_redelivers_the_block() {
 #[test]
 #[serial]
 fn image_poll_variants_redeliver() {
-    type Poll = fn(&AeronImageRef, &mut dyn FnMut(&[u8]));
+    type Poll = fn(&mut AeronImage, &mut dyn FnMut(&[u8]));
     let variants: [(&str, Poll); 4] = [
         ("poll", |image, f| {
             image.poll_fn(|buffer, _| f(buffer), 10).unwrap();
@@ -283,12 +283,12 @@ fn image_poll_variants_redeliver() {
     ];
     for (i, (name, poll)) in variants.into_iter().enumerate() {
         let ipc = ipc(5100 + i as i32);
-        let image = ipc.subscription.image_at_index(0).expect("connected image");
+        let mut image = ipc.subscription.image_at_index(0).expect("connected image");
         offer(&ipc.publication, 1..=3);
 
         let mut seen = vec![];
         let payload = poll_until_panic(|| {
-            poll(&image, &mut |buffer| {
+            poll(&mut image, &mut |buffer| {
                 seen.push(value(buffer));
                 if value(buffer) == 2 {
                     boom();
@@ -298,7 +298,7 @@ fn image_poll_variants_redeliver() {
         assert_eq!(panic_message(&*payload), "boom", "{name}");
         assert_eq!(seen, [1, 2], "{name}");
 
-        let again = collect(3, |again| poll(&image, &mut |buffer| again.push(value(buffer))));
+        let again = collect(3, |again| poll(&mut image, &mut |buffer| again.push(value(buffer))));
         assert_eq!(again, [1, 2, 3], "{name}");
     }
 }

@@ -134,15 +134,9 @@ const IGNORED_NATIVE_POINTERS: &[&str] = &[
 
 /// Calls with a threading contract `Aeron: Send + Sync` cannot check. In agent-invoker mode
 /// Aeron C runs conductor work inline on every thread that adds, closes or drives the client
-/// (`invoker_mode` in `aeron_client_conductor.c`), and the idle strategy writes state that the
-/// background conductor thread also uses, with no invoker check (`aeron_client.c`). A name
-/// list, because no structural rule can find them: the invoker setter has the signature of
-/// every other bool setter, and nothing in `main_idle_strategy`'s shows that, unlike
-/// `main_do_work`, C does not check the mode
-const CONDUCTOR_THREAD_FNS: &[&str] = &[
-    "aeron_context_set_use_conductor_agent_invoker",
-    "aeron_main_idle_strategy",
-];
+/// (`invoker_mode` in `aeron_client_conductor.c`). A name list, because no structural rule
+/// can find them: the invoker setter has the signature of every other bool setter
+const CONDUCTOR_THREAD_FNS: &[&str] = &["aeron_context_set_use_conductor_agent_invoker"];
 
 /// Scalar fields of a live object (see [`CWrapper::runs_native_threads`]) that its threads
 /// write while it runs, found by reading Aeron C: the conductor assigns `next_receiver_id++`
@@ -289,7 +283,7 @@ impl MethodUnsafety {
             ),
             (
                 self.conductor_thread,
-                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state.",
+                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time.",
             ),
         ];
         reasons
@@ -1449,7 +1443,12 @@ impl CWrapper {
                     quote! { if err_code != 0 { if let Some(owner) = self.inner.as_owned() { owner.mark_resource_released(); } } }
                 } else { quote! {} };
                 let mark_started = if starts_native_object {
-                    quote! { if result >= 0 { __owner.started.store(true, std::sync::atomic::Ordering::Release); } }
+                    // the driver's main loop calls check this, because Aeron C records it nowhere
+                    let mark_manual = method.arguments.iter().find(|arg| arg.name == "manual_main_loop").map(|arg| {
+                        let manual = format_ident!("{}", arg.name);
+                        quote! { __owner.manual_main_loop.store(#manual, std::sync::atomic::Ordering::Release); }
+                    });
+                    quote! { if result >= 0 { #mark_manual __owner.started.store(true, std::sync::atomic::Ordering::Release); } }
                 } else { quote! {} };
                 Self::add_mut_string_methods_if_applicable(method, &fn_name, uses_self, &method_docs, &mut additional_methods);
 
@@ -4864,7 +4863,8 @@ pub fn generate_rust_code(
         owner_storage.clone()
     };
     let ref_name = format_ident!("{}Ref", wrapper.class_name);
-    let lent_alias = if lent_to_conductor_callbacks(wrapper, closure_handlers) {
+    let lent = lent_to_conductor_callbacks(wrapper, closure_handlers);
+    let lent_alias = if lent {
         let lent_name = format_ident!("{}Lent", wrapper.class_name);
         quote! {
             /// Form lent to callbacks that run on the client conductor thread, and to values
@@ -4915,6 +4915,21 @@ pub fn generate_rust_code(
                 Ref::new(Self::from_borrowed(unsafe { Borrowed::new(self.inner.get()) }))
             }
         }
+    };
+    // A lent handle must not reborrow itself as an owner-thread view, so its `as_ref` needs
+    // `OwnerThread`. Other types keep it on every storage, and have no owner-thread methods
+    let (owner_thread_impl, borrow_method) = if lent {
+        (
+            quote! {
+                impl<S: OwnerThread<#type_name>> #class_name<S> {
+                    #(#owner_thread_methods)*
+                    #borrow_method
+                }
+            },
+            quote! {},
+        )
+    } else {
+        (quote! {}, borrow_method)
     };
     let check_live_pointer = if handle_is_consumed_by_poll(&wrapper.type_name) {
         quote! { assert!(!pointer.is_null(), "native async resource has already completed or been cancelled"); }
@@ -4994,11 +5009,7 @@ pub fn generate_rust_code(
         impl #class_name<#owner_storage> {
             #(#constructor)*
         }
-        // a lent handle must not reborrow itself as an owner-thread view
-        impl<S: OwnerThread<#type_name>> #class_name<S> {
-            #(#owner_thread_methods)*
-            #borrow_method
-        }
+        #owner_thread_impl
         impl #class_name {
             #(#static_methods)*
         }
@@ -5006,6 +5017,8 @@ pub fn generate_rust_code(
             #(#fields)*
             #(#methods)*
             #lifecycle_helpers
+
+            #borrow_method
 
             #[inline(always)]
             pub fn get_inner(&self) -> *mut #type_name {
@@ -5504,7 +5517,8 @@ mod tests {
             false,
         );
         let client = api_methods(&bindings, "aeron_t");
-        assert_safe(&client, "main_idle_strategy", false);
+        // hand-written in `aeron_custom.rs`, safe because it does nothing outside agent-invoker mode
+        assert!(!client.contains_key("main_idle_strategy"));
         assert_safe(&client, "main_do_work", true);
     }
 

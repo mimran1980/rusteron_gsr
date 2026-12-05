@@ -930,11 +930,9 @@ fn addr_atomic_rejects_ids_outside_the_counters_buffer() {
     let reader = client.counters_reader();
     for id in [-1, reader.max_counter_id() + 1] {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: the bounds check panics before a reference is returned
-            unsafe { reader.addr_atomic(id) };
+            reader.addr_atomic(id);
         }));
         assert!(result.is_err(), "counter id {id}");
     }
-    // SAFETY: the reference is not used
-    unsafe { reader.addr_atomic(reader.max_counter_id()) };
+    reader.addr_atomic(reader.max_counter_id());
 }

@@ -181,11 +181,10 @@ see the [handler lifetime guide](https://github.com/gsrxyz/rusteron/blob/main/do
   from the conductor once the close finishes. It returns an error unless this is
   the last owning handle.
 - `image_at_index(i)` and `image_by_session_id(id)` return a retained
-  image as `Option<Tied<'_, AeronImage, AeronSubscription>>`. The guard derefs to the
-  image and borrows the subscription, so the subscription cannot move to another
-  thread while the image lives: both share the image position. A closed image polls
-  zero fragments. `unsafe into_inner()` gives the owned `AeronImage` when the caller
-  keeps it on the subscription's thread by hand.
+  `Option<AeronImage>`. The handle stays valid after the image closes or the
+  subscription drops, but a closed image polls zero fragments. Never poll it while
+  another thread polls its subscription: both share the image position, and the
+  compiler does not catch that race.
 - Raw-pointer construction, native struct references and forced cleanup require
   `unsafe` and the documented caller guarantees.
 

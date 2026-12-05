@@ -502,7 +502,7 @@ mod assembler_tests {
         Ok(())
     }
 
-    fn image(subscription: &AeronSubscription) -> Result<Tied<'_, AeronImage, AeronSubscription>, AeronCError> {
+    fn image(subscription: &AeronSubscription) -> Result<AeronImage, AeronCError> {
         subscription.image_at_index(0).ok_or_else(|| AeronCError::from_code(-1))
     }
 
@@ -591,7 +591,7 @@ mod assembler_tests {
     fn image_poll_with_image_fragment_assembler() -> Result<(), Box<dyn std::error::Error>> {
         reassembles(1611, |rx| {
             let mut asm = AeronImageFragmentAssembler::new(push(&rx))?;
-            Ok(move |sub: &mut AeronSubscription| asm.poll(&*image(sub)?, 10))
+            Ok(move |sub: &mut AeronSubscription| asm.poll(&mut image(sub)?, 10))
         })
     }
 
@@ -619,7 +619,7 @@ mod assembler_tests {
     fn image_controlled_poll_with_image_controlled_fragment_assembler() -> Result<(), Box<dyn std::error::Error>> {
         reassembles(1614, |rx| {
             let mut asm = AeronImageControlledFragmentAssembler::new(push_controlled(&rx))?;
-            Ok(move |sub: &mut AeronSubscription| asm.poll(&*image(sub)?, 10))
+            Ok(move |sub: &mut AeronSubscription| asm.poll(&mut image(sub)?, 10))
         })
     }
 
@@ -2569,8 +2569,9 @@ mod tests {
                     "on counter key={:?}, label={:?} registration_id={registration_id}, counter_id={counter_id}, value={}, {counters_reader:?}",
                     counters_reader.get_counter_key(counter_id),
                     counters_reader.get_counter_label(counter_id, 1000),
-                    // SAFETY: only loads
-                    unsafe { counters_reader.addr_atomic(counter_id) }.load(std::sync::atomic::Ordering::Acquire)
+                    counters_reader
+                        .addr_atomic(counter_id)
+                        .load(std::sync::atomic::Ordering::Acquire)
                 );
 
                 assert_eq!(
@@ -5736,8 +5737,7 @@ mod tests {
         assert!(subscription.poll_fn(|_, _| {}, 4).is_ok());
 
         // adversarial order: subscription closed while a retained image handle lives
-        // SAFETY: the image stays on this thread and the subscription is dropped, never moved
-        let image = unsafe { subscription.image_at_index(0).expect("image at 0").into_inner() };
+        let image = subscription.image_at_index(0).expect("image at 0");
         drop(subscription);
         drop(image); // must be a safe no-op, not a UAF release
 
@@ -5907,8 +5907,7 @@ mod tests {
         while subscription.image_count().unwrap_or(0) == 0 && Instant::now() < deadline {
             sleep(Duration::from_millis(10));
         }
-        // SAFETY: the image stays on this thread and the subscription is closed, never moved
-        let image = unsafe { subscription.image_at_index(0).expect("image at 0").into_inner() };
+        let image = subscription.image_at_index(0).expect("image at 0");
 
         subscription.close().unwrap();
         assert!(!image.is_closed(), "the retained image keeps its subscription open");
@@ -6471,6 +6470,29 @@ mod tests {
         drop(publication);
         drop(aeron);
         drop(driver);
+        Ok(())
+    }
+
+    /// Outside agent-invoker mode the conductor thread owns the idle strategy state, so the
+    /// call must not run it. The default strategy sleeps 16 ms when there was no work
+    #[test]
+    #[serial]
+    fn main_idle_strategy_does_nothing_outside_agent_invoker_mode() -> Result<(), Box<dyn std::error::Error>> {
+        let driver = rusteron_media_driver::testing::EmbeddedDriver::launch()?;
+        let ctx = AeronContext::new()?;
+        ctx.set_dir(&driver.dir().into_c_string())?;
+        let aeron = Aeron::new(&ctx)?;
+        aeron.start()?;
+
+        let started = Instant::now();
+        for _ in 0..32 {
+            aeron.main_idle_strategy(0);
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "the idle strategy ran: {:?}",
+            started.elapsed()
+        );
         Ok(())
     }
 

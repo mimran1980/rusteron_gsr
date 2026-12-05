@@ -162,8 +162,7 @@ fn offer_poll(c: &mut Criterion) {
     g.finish();
     black_box(received);
 
-    drop(image);
-    drop((subscription, publication, aeron, ctx));
+    drop((image, subscription, publication, aeron, ctx));
     stop.store(true, Ordering::SeqCst);
     let _ = handle.join();
 }

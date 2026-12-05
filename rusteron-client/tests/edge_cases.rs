@@ -86,10 +86,9 @@ fn counter_lookups_accept_the_last_id_and_reject_the_ones_either_side() {
     for outside in [-1, last + 1, i32::MAX, i32::MIN] {
         assert!(reader.get_counter_value(outside).is_err(), "{outside}");
     }
-    // SAFETY: only loads, and the out-of-range call panics before returning a reference
-    unsafe { reader.addr_atomic(last) }.load(Ordering::Relaxed);
+    reader.addr_atomic(last).load(Ordering::Relaxed);
     let past_the_end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        unsafe { reader.addr_atomic(last + 1) };
+        reader.addr_atomic(last + 1);
     }));
     assert!(past_the_end.is_err());
 }
@@ -271,8 +270,7 @@ fn a_retained_image_keeps_reading_after_its_subscription_handle_drops() {
     let driver = driver();
     let client = client_for(&driver);
     let (publication, subscription) = connected_pair(&client, 9109);
-    // SAFETY: the image stays on this thread and the subscription is dropped, never moved
-    let image = unsafe { subscription.image_at_index(0).unwrap().into_inner() };
+    let image = subscription.image_at_index(0).unwrap();
     drop(subscription);
     publish(&publication, b"after");
     let mut received = Vec::new();
