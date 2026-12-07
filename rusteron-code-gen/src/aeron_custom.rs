@@ -1256,7 +1256,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     /// This also succeeds for a freed counter. To check a counter is live, also check
     /// [`Self::counter_state`] and [`Self::counter_type_id`].
     ///
-    /// The copy is not atomic. The driver may rewrite the key while it frees the counter and
+    /// The copy is a racy read, not an atomic one. The driver may rewrite the key while it frees the counter and
     /// reuses its slot, so a key read for a counter that is being freed can be stale or torn,
     /// a mix of the old and new keys. A key read while the counter stays allocated is exact.
     /// Checking [`Self::counter_state`] before and after the copy narrows the window, but
@@ -1298,8 +1298,8 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     /// driver can reuse the slot and rewrite these bytes while you read them, which is a data
     /// race: undefined behaviour. Only use the slice while the counter stays allocated, which
     /// the caller must guarantee, for example because it owns the counter. Otherwise use
-    /// [`Self::get_counter_key`], whose copy can be stale or torn but is never read through a
-    /// slice
+    /// [`Self::get_counter_key`]: it copies with volatile reads, a racy read whose result can
+    /// be stale or torn (not fully defined), but is plain owned memory from then on
     pub unsafe fn counter_key_bytes(&self, counter_id: i32) -> Result<&[u8], AeronCError> {
         let key_ptr = self.counter_key_ptr(counter_id)?;
         // SAFETY: the pointer addresses the key's `MAX_KEY_LENGTH` bytes in the mapped metadata
