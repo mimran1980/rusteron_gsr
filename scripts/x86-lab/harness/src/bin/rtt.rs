@@ -210,8 +210,7 @@ fn run_pong(
 fn echo(publication: &AeronExclusivePublication, ping: &[u8]) {
     let mut idle = BusySpinIdleStrategy::new();
     loop {
-        // SAFETY: the claim is committed at once, far inside the unblock timeout
-        match unsafe { publication.try_claim_owned(ping.len()) } {
+        match publication.try_claim_owned(ping.len()) {
             Ok(mut claim) => {
                 claim.data().copy_from_slice(ping);
                 claim.commit().unwrap();

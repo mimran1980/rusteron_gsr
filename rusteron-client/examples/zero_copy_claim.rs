@@ -25,8 +25,7 @@ fn claim_slot<'a>(
     idle: &mut BackoffIdleStrategy,
 ) -> Result<AeronClaim<'a>, AeronOfferError> {
     loop {
-        // SAFETY: the caller writes and commits the claim at once, far inside the unblock timeout
-        match unsafe { publication.try_claim_owned(MESSAGE_LEN) } {
+        match publication.try_claim_owned(MESSAGE_LEN) {
             Ok(claim) => {
                 idle.reset();
                 return Ok(claim);

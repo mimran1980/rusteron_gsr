@@ -91,7 +91,7 @@ Aeron C prints an asynchronous client error to stderr and exits the process.
 | --- | --- | --- |
 | `offer(message)` | `Result<i64, AeronOfferError>` | Copy one message into the log |
 | `offer_parts(parts)` | `Result<i64, AeronOfferError>` | Send several slices as one message |
-| `unsafe try_claim_owned(length)` | `Result<AeronClaim<'_>, AeronOfferError>` | Write directly into a claimed log region. Commit or abort well inside the driver's unblock timeout |
+| `try_claim_owned(length)` | `Result<AeronClaim<'_>, AeronOfferError>` | Write directly into a claimed log region |
 | `offer_raw` / `try_claim_raw` | Native `i64` position or error sentinel | Handle native status codes yourself |
 
 For typed errors, retry when `error.is_retryable()` is true. Use an idle strategy
@@ -102,8 +102,7 @@ A claim borrows its publication and aborts on drop unless committed:
 ```rust,no_run
 # use rusteron_client::*;
 # fn write(publication: &AeronPublication) -> Result<(), Box<dyn std::error::Error>> {
-// SAFETY: the claim is committed at once, far inside the unblock timeout
-let mut claim = unsafe { publication.try_claim_owned(5) }?;
+let mut claim = publication.try_claim_owned(5)?;
 claim.data().copy_from_slice(b"hello");
 claim.commit()?;
 # Ok(()) }

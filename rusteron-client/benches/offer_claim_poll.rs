@@ -235,8 +235,7 @@ fn bench_offer(c: &mut Criterion) {
             g.bench_function("try_claim_owned_commit", |b| {
                 b.iter_custom(|iters| {
                     timed(&h.publisher, &mut h.subscription, iters, &payload, false, || {
-                        // SAFETY: the claim is committed at once, far inside the unblock timeout
-                        if let Ok(claim) = unsafe { h.publisher.try_claim_owned(payload_len) } {
+                        if let Ok(claim) = h.publisher.try_claim_owned(payload_len) {
                             claim.commit().unwrap();
                             true
                         } else {
@@ -287,8 +286,7 @@ fn bench_offer(c: &mut Criterion) {
             g.bench_function("try_claim_owned_copy_commit", |b| {
                 b.iter_custom(|iters| {
                     timed(&h.publisher, &mut h.subscription, iters, &payload, true, || {
-                        // SAFETY: the claim is committed at once, far inside the unblock timeout
-                        if let Ok(mut claim) = unsafe { h.publisher.try_claim_owned(payload_len) } {
+                        if let Ok(mut claim) = h.publisher.try_claim_owned(payload_len) {
                             claim.data().copy_from_slice(black_box(&payload));
                             claim.commit().unwrap();
                             true

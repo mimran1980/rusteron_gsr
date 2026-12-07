@@ -1378,13 +1378,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
     /// The claim is empty, or holds a successful `try_claim` that is not yet committed or
     /// aborted, on a publication that is still open, as is its client: the claim keeps
     /// neither alive. No slice or header from another clone of this claim is in use.
-    /// [`AeronClaim`] from `try_claim_owned` ties the claim to the publication's borrow and
-    /// finishes it once, but not to the client, and not to the deadline below.
+    /// [`AeronClaim`] from `try_claim_owned` is the safe route: it borrows the publication
+    /// and finishes the claim once, since `commit` and `abort` take `self`.
     ///
-    /// Nothing can check the media driver's publication unblock timeout
+    /// Neither form can check the media driver's publication unblock timeout
     /// (`publication_unblock_timeout_ns`, 15 s by default): a claim held longer may be
-    /// rewritten as padding by the driver while it is still being written. The caller must
-    /// finish the claim well inside it
+    /// rewritten as padding by the driver while it is still being written
     #[inline]
     pub unsafe fn data(&mut self) -> &mut [u8] {
         if (unsafe { self.get_inner_ref() }).data.is_null() {
@@ -1420,11 +1419,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
 /// lifecycle.
 ///
 /// A `AeronClaim` that is dropped without being explicitly committed or aborted
-/// is **aborted** in [`Drop`], releasing the term-buffer slot at once instead of leaving it
-/// for the driver's unblock timeout. [`AeronClaim::commit`] / [`AeronClaim::abort`]
-/// consume `self`, encoding Aeron's one-shot claim contract in the type system.
+/// is **aborted** in [`Drop`], releasing the term-buffer slot immediately
+/// instead of waiting for `AERON_PUBLICATION_UNBLOCK_TIMEOUT_NS` (default 15s).
+/// [`AeronClaim::commit`] / [`AeronClaim::abort`] consume `self`, encoding
+/// Aeron's one-shot claim contract in the type system.
 ///
-/// Construct via the `unsafe` [`AeronPublication::try_claim_owned`] or
+/// Construct via [`AeronPublication::try_claim_owned`] or
 /// [`AeronExclusivePublication::try_claim_owned`]; the claim is returned only on
 /// a successful `try_claim`, so its inner buffer is always a claimed
 /// slot (never a null zero-default).
@@ -1433,13 +1433,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
 /// committed, aborted, or dropped. Other aliases of that publication must not
 /// close the underlying C resource while the claim is live
 ///
-/// The unblock timeout is not enforced. After the media driver's
-/// `publication_unblock_timeout_ns` (15 s by default) the driver treats an unfinished claim
-/// as abandoned and rewrites its frame header as padding. A write, commit, abort or drop
-/// after that point races the driver on the same memory. The type cannot check the
-/// deadline, and a time check would not help: the holder can be paused between the check
-/// and the write. Finishing the claim in time, and not holding it across a long pause, is
-/// the caller's duty, which is why `try_claim_owned` is `unsafe`
+/// The media driver's publication unblock timeout (`publication_unblock_timeout_ns`, 15 s
+/// by default) is not enforced. A claim held across a pause longer than that, such as a
+/// stopped thread or a debugger, can be reclaimed by the driver as abandoned: it rewrites
+/// the frame header as padding, racing any header write, such as
+/// [`Self::set_reserved_value`] or the commit, that comes later. This is a documented limit,
+/// not an `unsafe` contract: finish the claim promptly
 pub struct AeronClaim<'a> {
     // Only successful native claims become guards, so both pointers are non-null.
     // The native output struct remains separate from this owned Rust state.
@@ -1617,19 +1616,15 @@ macro_rules! impl_publication_methods {
             }
 
             /// Zero-copy claim returning a RAII [`AeronClaim`] that is auto-aborted on
-            /// drop unless explicitly committed or aborted.
+            /// drop unless explicitly committed or aborted. [`AeronClaim::commit`] and
+            /// [`AeronClaim::abort`] take `self`, so a claim finishes once and is gone.
             ///
-            /// # Safety
-            /// The media driver gives up on a claim that stays unfinished past its publication
-            /// unblock timeout (`publication_unblock_timeout_ns`, 15 s by default) and rewrites
-            /// the frame header as padding. Rust cannot check that deadline, and a write,
-            /// commit or abort after it races the driver on the same memory. The caller must
-            /// commit or abort the claim, or drop it, well within the timeout, and must not
-            /// hold it across a pause that long, such as a stopped thread, a blocking call or
-            /// a debugger. The publication and its client must stay open until then: the claim
-            /// borrows only this handle
+            /// The media driver's publication unblock timeout (15 s by default) is not
+            /// enforced: a claim held across a pause longer than that, such as a stopped thread
+            /// or a debugger, can be reclaimed by the driver as padding, and a write after that
+            /// races it. Finish the claim promptly
             #[inline]
-            pub unsafe fn try_claim_owned(&self, length: usize) -> Result<AeronClaim<'_>, AeronOfferError> {
+            pub fn try_claim_owned(&self, length: usize) -> Result<AeronClaim<'_>, AeronOfferError> {
                 let mut claim = std::mem::MaybeUninit::<aeron_buffer_claim_t>::uninit();
                 // SAFETY: the publication is live and the output pointer is writable
                 let position = unsafe { $try_claim(self.get_inner(), length, claim.as_mut_ptr()) };

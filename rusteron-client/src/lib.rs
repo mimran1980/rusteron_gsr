@@ -71,8 +71,7 @@ mod client_guide_doctests {}
 /// ```compile_fail,E0505
 /// # use rusteron_client::*;
 /// fn close_with_live_claim(publication: AeronPublication) -> Result<(), Box<dyn std::error::Error>> {
-///     // SAFETY: the claim is aborted at once
-///     let claim = unsafe { publication.try_claim_owned(16) }?;
+///     let claim = publication.try_claim_owned(16)?;
 ///     publication.close()?;
 ///     claim.abort()?;
 ///     Ok(())
@@ -82,8 +81,7 @@ mod client_guide_doctests {}
 /// ```compile_fail,E0505
 /// # use rusteron_client::*;
 /// fn drop_with_live_claim(publication: AeronExclusivePublication) -> Result<(), Box<dyn std::error::Error>> {
-///     // SAFETY: the claim is aborted at once
-///     let claim = unsafe { publication.try_claim_owned(16) }?;
+///     let claim = publication.try_claim_owned(16)?;
 ///     drop(publication);
 ///     claim.abort()?;
 ///     Ok(())
@@ -1409,8 +1407,7 @@ mod tests {
         let claim_start = Instant::now();
         let mut committed = false;
         while claim_start.elapsed() < Duration::from_secs(2) {
-            // SAFETY: the claim is committed at once, far inside the unblock timeout
-            if let Ok(mut claim) = unsafe { publisher.try_claim_owned(claim_payload.len()) } {
+            if let Ok(mut claim) = publisher.try_claim_owned(claim_payload.len()) {
                 claim.data()[..claim_payload.len()].copy_from_slice(claim_payload);
                 if claim.commit().is_ok() {
                     committed = true;
@@ -1561,8 +1558,7 @@ mod tests {
         let claim_start = Instant::now();
         let mut committed_pos = None;
         while claim_start.elapsed() < Duration::from_secs(2) {
-            // SAFETY: the claim is committed at once, far inside the unblock timeout
-            if let Ok(mut claim) = unsafe { publisher.try_claim_owned(claim_payload.len()) } {
+            if let Ok(mut claim) = publisher.try_claim_owned(claim_payload.len()) {
                 claim.data()[..claim_payload.len()].copy_from_slice(claim_payload);
                 claim.set_reserved_value(stamp);
                 let pos = claim.position();
@@ -1677,8 +1673,7 @@ mod tests {
         let claim_start = Instant::now();
         let mut claimed = false;
         while claim_start.elapsed() < Duration::from_secs(2) && !claimed {
-            // SAFETY: the claim is dropped at once, far inside the unblock timeout
-            if let Ok(mut claim) = unsafe { publisher.try_claim_owned(dropped_payload.len()) } {
+            if let Ok(mut claim) = publisher.try_claim_owned(dropped_payload.len()) {
                 claim.data()[..dropped_payload.len()].copy_from_slice(dropped_payload);
                 // Explicitly drop the claim here. It should be aborted, not committed
                 drop(claim);
@@ -1821,15 +1816,14 @@ mod tests {
         assert!(max_len > 0, "max_message_length should be positive");
 
         // Try to claim an absurdly large length. It should return Err without panicking
-        // SAFETY: both claims fail, so none is held
-        let oversized_claim = unsafe { publisher.try_claim_owned(usize::MAX) };
+        let oversized_claim = publisher.try_claim_owned(usize::MAX);
         assert!(
             oversized_claim.is_err(),
             "try_claim_owned(usize::MAX) should return Err"
         );
 
         // Try to claim exactly one byte over the limit. It should also return Err
-        let over_limit_claim = unsafe { publisher.try_claim_owned(max_len as usize + 1) };
+        let over_limit_claim = publisher.try_claim_owned(max_len as usize + 1);
         assert!(
             over_limit_claim.is_err(),
             "try_claim_owned(max_len + 1) should return Err"
@@ -3457,8 +3451,7 @@ mod tests {
         let mut committed = false;
         let claim_start = Instant::now();
         while claim_start.elapsed() < Duration::from_secs(2) && !committed {
-            // SAFETY: the claim is committed at once, far inside the unblock timeout
-            if let Ok(mut claim) = unsafe { exclusive.try_claim_owned(claim_payload.len()) } {
+            if let Ok(mut claim) = exclusive.try_claim_owned(claim_payload.len()) {
                 claim.data()[..claim_payload.len()].copy_from_slice(claim_payload);
                 committed = claim.commit().is_ok();
             }
@@ -4801,8 +4794,7 @@ mod tests {
         let start = Instant::now();
         loop {
             assert!(start.elapsed() < Duration::from_secs(5), "the claim never succeeded");
-            // SAFETY: the claim is committed at once, far inside the unblock timeout
-            if let Ok(mut claim) = unsafe { publication.try_claim_owned(8) } {
+            if let Ok(mut claim) = publication.try_claim_owned(8) {
                 claim.data().copy_from_slice(&7u64.to_le_bytes());
                 claim.set_reserved_value(42);
                 claim.commit().unwrap();

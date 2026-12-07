@@ -612,17 +612,15 @@ See [callback ownership](archive-guide.md#why-replaced-handlers-stay-alive) and
 
 ## Buffer claims and query results
 
-Prefer `try_claim_owned()` for publishing. It is `unsafe`: the media driver rewrites a
-claim left unfinished past its publication unblock timeout (15 s by default) as padding,
-and nothing enforces that deadline, so commit or abort at once and never hold a claim
-across a long pause:
+Prefer `try_claim_owned()` for publishing. The driver reclaims a claim left unfinished past
+its publication unblock timeout (15 s by default) as padding, and that deadline is not
+enforced, so finish the claim promptly:
 
 ```rust,no_run
 use rusteron_archive::*;
 
 # fn send(publication: &AeronPublication) -> Result<(), Box<dyn std::error::Error>> {
-// SAFETY: the claim is committed at once, far inside the unblock timeout
-let mut claim = unsafe { publication.try_claim_owned(5) }?;
+let mut claim = publication.try_claim_owned(5)?;
 claim.data().copy_from_slice(b"hello");
 claim.commit()?;
 # Ok(()) }
@@ -647,8 +645,7 @@ fn claim(publication: &AeronExclusivePublication) -> Result<AeronClaim, AeronOff
 use rusteron_archive::*;
 
 fn claim(publication: &AeronExclusivePublication) -> Result<AeronClaim<'_>, AeronOfferError> {
-    // SAFETY: the caller commits or aborts the claim at once
-    unsafe { publication.try_claim_owned(32) }
+    publication.try_claim_owned(32)
 }
 ```
 

@@ -6,8 +6,7 @@ Early history predating the available release tags is grouped separately.
 
 ## 0.3.7
 
-- Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`.
-- Breaking: `try_claim_owned` on `AeronPublication` and `AeronExclusivePublication` needs `unsafe`. The driver rewrites a claim left unfinished past its unblock timeout as padding, and nothing enforces that deadline, so a write after it races the driver.
+- Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`. `try_claim_owned` stays safe.
 - Breaking: `AeronContext::set_use_conductor_agent_invoker`, `Aeron::main_idle_strategy`, `AeronDriver::main_do_work` and `AeronDriver::main_idle_strategy` need `unsafe`.
 - Breaking: a second `AeronDriver::start` returns an error.
 - Breaking: `AeronCnc::read` lends `&AeronCncRef` instead of `&mut AeronCncRef`.

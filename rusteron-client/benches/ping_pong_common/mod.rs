@@ -116,8 +116,7 @@ fn wait_for_pong(
 fn echo(publication: &AeronExclusivePublication, buffer: &[u8]) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut idle = BusySpinIdleStrategy::new();
     loop {
-        // SAFETY: the claim is committed at once, far inside the unblock timeout
-        match unsafe { publication.try_claim_owned(buffer.len()) } {
+        match publication.try_claim_owned(buffer.len()) {
             // pings never fragment, so the claim's own BEGIN|END flags are the right ones
             Ok(mut claim) => {
                 claim.data().copy_from_slice(buffer);
