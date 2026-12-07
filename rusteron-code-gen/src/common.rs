@@ -527,17 +527,20 @@ impl<T: NativeResource> Lent<'_, T> {
 /// synchronised read: if the driver rewrites the record at that moment the copy can be stale
 /// or torn. A caller that needs to know checks the record's state before and after (see
 /// `CounterRecordCopy`). The copy itself is plain owned memory.
-pub struct LiveCopy<const N: usize> {
+// Used by the generated crates, not by rusteron-code-gen, which compiles this file too
+#[allow(dead_code)]
+pub(crate) struct LiveCopy<const N: usize> {
     bytes: [u8; N],
     len: usize,
 }
+#[allow(dead_code)]
 impl<const N: usize> LiveCopy<N> {
     /// Copy up to `N` bytes from `src`. A null `src` gives an empty copy
     ///
     /// # Safety
     /// `src` is null or points to at least `len.min(N)` readable bytes that stay mapped
     #[inline]
-    pub unsafe fn new(src: *const u8, len: usize) -> Self {
+    pub(crate) unsafe fn new(src: *const u8, len: usize) -> Self {
         let len = if src.is_null() { 0 } else { len.min(N) };
         let mut bytes = [0u8; N];
         for (index, byte) in bytes[..len].iter_mut().enumerate() {
@@ -550,13 +553,13 @@ impl<const N: usize> LiveCopy<N> {
 
     /// The copied bytes
     #[inline]
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes[..self.len]
     }
 
     /// The copied bytes as text, or `""` if they are not valid UTF-8. Validated on the copy
     #[inline]
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         std::str::from_utf8(self.bytes()).unwrap_or("")
     }
 }

@@ -5631,6 +5631,7 @@ mod tests {
     /// detectors only find candidates, so the tables may list more than they flag
     #[test]
     fn candidates_found_by_the_old_rules_are_in_the_tables() {
+        let mut thread_owners = 0;
         for bindings in &all_bindings() {
             for wrapper in bindings.wrappers.values() {
                 if looks_like_output_slot(wrapper, &bindings.wrappers) {
@@ -5641,6 +5642,7 @@ mod tests {
                     );
                 }
                 if looks_like_native_thread_owner(wrapper, &bindings.wrappers) {
+                    thread_owners += 1;
                     assert!(
                         wrapper.runs_native_threads(),
                         "{} starts native threads or is a starter's context: audit it and add it to NATIVE_THREAD_TYPES",
@@ -5649,33 +5651,8 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Every listed starter's constructor takes its context by `*mut`, and that context is
-    /// listed too, since the starter's threads write to it
-    #[test]
-    fn a_starters_context_is_in_the_native_thread_table() {
-        let mut listed_starters = 0;
-        for bindings in &all_bindings() {
-            for starter in bindings.wrappers.values().filter(|w| starts_threads(w)) {
-                assert!(starter.runs_native_threads(), "{} is unlisted", starter.type_name);
-                listed_starters += 1;
-                for method in starter.native_constructors() {
-                    for arg in method.arguments.iter().filter(|arg| arg.is_single_mut_pointer()) {
-                        if let Some(context) = bindings.wrappers.get(arg.base_type()) {
-                            assert!(
-                                context.runs_native_threads(),
-                                "{} takes {} by `*mut`, so {} must be in NATIVE_THREAD_TYPES",
-                                starter.type_name,
-                                context.type_name,
-                                context.type_name
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        assert!(listed_starters >= 2, "found no starters: the detector is broken");
+        // the client and driver, with their contexts: a broken detector would find none
+        assert!(thread_owners >= 4, "found {thread_owners} thread owners");
     }
 
     /// `aeron_agent_runner_t` stays out of the table. Its `aeron_agent_start` does not carry the
