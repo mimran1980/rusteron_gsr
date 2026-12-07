@@ -4846,6 +4846,28 @@ mod tests {
         assert!(unsafe { CounterRecordCopy::read(key_of(0)) }.is_none());
     }
 
+    /// A key lookup does not copy the label, and a label lookup does not copy the key
+    #[test]
+    fn counter_record_partial_copies_skip_the_other_field() {
+        // SAFETY: an all-zero metadata record is valid, and means unused
+        let mut record: aeron_counter_metadata_descriptor_t = unsafe { std::mem::zeroed() };
+        record.key = [7; AeronCountersReader::MAX_KEY_LENGTH];
+        // SAFETY: the label field holds at least 5 bytes
+        unsafe { std::ptr::copy_nonoverlapping(b"label".as_ptr(), (&raw mut record.label).cast::<u8>(), 5) };
+        record.label_length = 5;
+        record.state = AERON_COUNTER_RECORD_ALLOCATED as i32;
+        let key_ptr = (&raw const record.key).cast::<u8>();
+
+        // SAFETY: the key of a live record on this stack
+        let key_only = unsafe { CounterRecordCopy::read_key(key_ptr) }.expect("allocated");
+        assert!(key_only.key().iter().all(|byte| *byte == 7));
+        assert!(key_only.label_bytes().is_empty());
+        // SAFETY: as above
+        let label_only = unsafe { CounterRecordCopy::read_label(key_ptr) }.expect("allocated");
+        assert!(label_only.key().is_empty());
+        assert_eq!(label_only.label(), "label");
+    }
+
     /// A claim with no buffer (zeroed) gives an empty slice and no header, not a null pointer
     #[test]
     fn a_buffer_claim_with_no_buffer_has_no_data_and_no_header() {

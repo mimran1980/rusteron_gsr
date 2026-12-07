@@ -1087,20 +1087,29 @@ impl CounterRecordCopy {
     /// `aeron_counters_reader_metadata_key` returns it
     pub(crate) unsafe fn read(key: *const u8) -> Option<Self> {
         // SAFETY: the caller upholds the contract above
-        unsafe { Self::read_fields(key, true) }
+        unsafe { Self::read_fields(key, true, true) }
     }
 
-    /// Like [`Self::read`] but copies only the key, with an empty label, for a scan whose
-    /// predicate looks at nothing else
+    /// Like [`Self::read`] but copies only the key, with an empty label, for a caller that
+    /// looks at nothing else
     ///
     /// # Safety
     /// As [`Self::read`]
     pub(crate) unsafe fn read_key(key: *const u8) -> Option<Self> {
         // SAFETY: the caller upholds the contract above
-        unsafe { Self::read_fields(key, false) }
+        unsafe { Self::read_fields(key, true, false) }
     }
 
-    unsafe fn read_fields(key: *const u8, with_label: bool) -> Option<Self> {
+    /// Like [`Self::read`] but copies only the label, with an empty key
+    ///
+    /// # Safety
+    /// As [`Self::read`]
+    pub(crate) unsafe fn read_label(key: *const u8) -> Option<Self> {
+        // SAFETY: the caller upholds the contract above
+        unsafe { Self::read_fields(key, false, true) }
+    }
+
+    unsafe fn read_fields(key: *const u8, with_key: bool, with_label: bool) -> Option<Self> {
         use std::sync::atomic::{
             AtomicI32, fence,
             Ordering::{Acquire, Relaxed},
@@ -1132,9 +1141,10 @@ impl CounterRecordCopy {
             0
         };
         // SAFETY: the key and label fields are inside the record, and the lengths are capped
+        let key_length = if with_key { AeronCountersReader::MAX_KEY_LENGTH } else { 0 };
         let copy = unsafe {
             Self {
-                key: LiveCopy::new(key, AeronCountersReader::MAX_KEY_LENGTH),
+                key: LiveCopy::new(key, key_length),
                 label: LiveCopy::new((&raw const (*record).label).cast(), label_length),
             }
         };
@@ -1401,7 +1411,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     pub fn get_counter_label_into(&self, counter_id: i32, dst: &mut String) -> Result<(), AeronCError> {
         let capacity = dst.capacity();
         dst.clear();
-        let record = self.counter_record(counter_id)?;
+        let record = self.counter_record(counter_id, CounterRecordCopy::read_label)?;
         let bytes = record.label_bytes();
         let bytes = &bytes[..bytes.len().min(capacity)];
         // Labels are raw bytes, so a short buffer can split a multibyte char.
@@ -1442,7 +1452,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     #[inline]
     pub fn get_counter_key_into(&self, counter_id: i32, dst: &mut Vec<u8>) -> Result<(), AeronCError> {
         dst.clear();
-        let record = self.counter_record(counter_id)?;
+        let record = self.counter_record(counter_id, CounterRecordCopy::read_key)?;
         dst.extend_from_slice(record.key());
         Ok(())
     }
@@ -1453,7 +1463,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     /// The key is copied out first and only the copy is checked as UTF-8. See
     /// [`Self::get_counter_key`] for what is and is not guaranteed.
     pub fn get_counter_key_str(&self, counter_id: i32) -> Result<String, AeronCError> {
-        let record = self.counter_record(counter_id)?;
+        let record = self.counter_record(counter_id, CounterRecordCopy::read_key)?;
         let key = record.key();
         let text = std::ffi::CStr::from_bytes_until_nul(key).map_or(key, std::ffi::CStr::to_bytes);
         std::str::from_utf8(text)
@@ -1488,13 +1498,17 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
         Ok(key_ptr)
     }
 
-    /// The counter's key and label copied by [`CounterRecordCopy`], or an error if the counter
-    /// is not allocated
-    fn counter_record(&self, counter_id: i32) -> Result<CounterRecordCopy, AeronCError> {
+    /// The part of the counter's record that `read` copies (one of the `CounterRecordCopy::read*`
+    /// functions, so a key lookup does not copy the label nor a label lookup the key), or an
+    /// error if the counter is not allocated
+    fn counter_record(
+        &self,
+        counter_id: i32,
+        read: unsafe fn(*const u8) -> Option<CounterRecordCopy>,
+    ) -> Result<CounterRecordCopy, AeronCError> {
         let key_ptr = self.counter_key_ptr(counter_id)?;
         // SAFETY: C returned this pointer into the metadata buffer, which the reader keeps mapped
-        unsafe { CounterRecordCopy::read(key_ptr) }
-            .ok_or_else(|| AeronCError::with_message(-1, "the counter is not allocated"))
+        unsafe { read(key_ptr) }.ok_or_else(|| AeronCError::with_message(-1, "the counter is not allocated"))
     }
 
     /// The current value of a counter. An error if `counter_id` is not a counter id, for
