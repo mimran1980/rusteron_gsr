@@ -4747,6 +4747,21 @@ mod tests {
             }
         });
 
+        // the unsafe fast form lends the live record, as its docs say
+        let mut unchecked = 0;
+        // SAFETY: this client owns the only counter being scanned for, and nothing frees it
+        unsafe {
+            counters.foreach_counter_unchecked(|_, counter_id, _, key, label| {
+                if counter_id == id {
+                    assert_eq!(key.as_ptr(), live_key);
+                    assert_eq!(label.as_ptr(), live_label);
+                    assert_eq!(label, "label_buffer");
+                    unchecked += 1;
+                }
+            });
+        }
+        assert_eq!(unchecked, 1);
+
         let found = counters.find_by_type_id(4321, |key| {
             assert_ne!(key.as_ptr(), live_key, "the key is a copy");
             key.starts_with(b"key")

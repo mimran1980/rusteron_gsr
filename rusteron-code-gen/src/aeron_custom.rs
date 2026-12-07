@@ -1279,6 +1279,60 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
         self.get_counter_value(counter as i32)
     }
 
+    /// The fast, `unsafe` form of [`Self::foreach_counter_fn`]: no copy and no state check, the
+    /// callback gets slices over the driver's live key and label. The safe scans copy each
+    /// record and skip one that is reclaimed meanwhile, and are the default.
+    ///
+    /// Hand-written, not generated, and only for the counter scans.
+    ///
+    /// # Safety
+    /// While this call runs, no counter may be freed, reclaimed or reallocated, and no label
+    /// rewritten, by the driver or any other process: Aeron zeroes a key when it frees the
+    /// counter and rewrites a label when it reuses the slot, so a slice that overlaps such a
+    /// write is a data race, which is undefined behaviour. Guarantee this, for example,
+    /// because you own every counter in the file, or the driver is stopped. Do not keep a
+    /// slice after the callback returns
+    pub unsafe fn foreach_counter_unchecked<F: FnMut(i64, i32, i32, &[u8], &str)>(&self, mut func: F) {
+        unsafe extern "C" fn visit<F: FnMut(i64, i32, i32, &[u8], &str)>(
+            value: i64,
+            id: i32,
+            type_id: i32,
+            key: *const u8,
+            key_length: usize,
+            label: *const std::os::raw::c_char,
+            label_length: usize,
+            clientd: *mut std::os::raw::c_void,
+        ) {
+            // SAFETY: the synchronous native scan borrows the callback.
+            let func = unsafe { &mut *clientd.cast::<F>() };
+            catch_panic((), || {
+                // SAFETY: the caller of `foreach_counter_unchecked` guarantees these bytes stay put
+                let (key, label) = unsafe {
+                    (
+                        if key.is_null() {
+                            &[][..]
+                        } else {
+                            std::slice::from_raw_parts(key, key_length)
+                        },
+                        if label.is_null() {
+                            &[][..]
+                        } else {
+                            std::slice::from_raw_parts(label.cast::<u8>(), label_length)
+                        },
+                    )
+                };
+                func(value, id, type_id, key, std::str::from_utf8(label).unwrap_or(""));
+            });
+        }
+        #[cfg(feature = "log-c-bindings")]
+        log::info!("aeron_counters_reader_foreach_counter()");
+        // SAFETY: C retains neither the callback state nor the slices it passes.
+        unsafe {
+            aeron_counters_reader_foreach_counter(self.get_inner(), Some(visit::<F>), (&raw mut func).cast());
+        }
+        resume_caught_panic();
+    }
+
     /// [`Self::foreach_counter_fn`] with the type id converted to an [`AeronCounterTypeId`].
     /// The callback receives `(value, counter_id, counter_type, key, label)`
     #[inline]
@@ -1691,7 +1745,9 @@ macro_rules! impl_publication_methods {
             /// The media driver's publication unblock timeout (15 s by default) is not
             /// enforced: a claim held across a pause longer than that, such as a stopped thread
             /// or a debugger, can be reclaimed by the driver as padding, and a write after that
-            /// races it. Finish the claim promptly
+            /// races it. Finish the claim promptly. The `unsafe` fast route is the raw
+            /// [`AeronBufferClaim`] with `try_claim_raw`, whose `data`, `commit`, `abort` and
+            /// `frame_header_mut` leave every check to you
             #[inline]
             pub fn try_claim_owned(&self, length: usize) -> Result<AeronClaim<'_>, AeronOfferError> {
                 let mut claim = std::mem::MaybeUninit::<aeron_buffer_claim_t>::uninit();

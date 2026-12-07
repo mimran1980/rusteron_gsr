@@ -461,6 +461,14 @@ AeronCnc::read(dir, |cnc| {
 # Ok(()) }
 ```
 
+The counter reads come in two forms. The safe default copies each counter's key and
+label to the stack and skips a counter the driver reclaims meanwhile: `foreach_counter_fn`,
+`find_by_type_id`, `get_counter_key` and `get_counter_label`. The `unsafe` fast form lends
+the live bytes with no copy and no check: `foreach_counter_unchecked` and
+`counter_key_bytes`, valid only while the driver cannot free or reuse a counter. For
+buffer claims, `try_claim_owned` is the safe route, and the raw `AeronBufferClaim`
+methods (`data`, `commit`, `abort`, `frame_header_mut`) are the `unsafe` fast route.
+
 For repeated queries, keep the handle from `AeronCnc::open(dir)?` and read
 `cnc.to_driver_heartbeat()` or its counters each cycle. `loss_reporter_read_fn`
 reads the separate `loss-report.dat` file, opening it on each call.
