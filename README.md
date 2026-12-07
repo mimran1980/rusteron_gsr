@@ -125,7 +125,7 @@ registration's `poll()` yourself. See the
 | --- | --- |
 | Owning handles | Clones share native ownership where `Clone` is supported; final cleanup waits for the last owner |
 | Borrowed getters | `Ref<'_, T>` borrows its parent and cannot be cloned or outlive that parent |
-| Buffer claims | `try_claim_owned()` returns a lifetime-bound guard; commit it or let drop abort it |
+| Buffer claims | `unsafe` `try_claim_owned()` returns a lifetime-bound guard; commit it or let drop abort it, well inside the driver's unblock timeout |
 | Shared handles | `Aeron`, regular publications, counters and counter readers are `Send + Sync`; share one through `Arc` or a clone ([example](docs/client-guide.md#sharing-across-threads)) |
 | Local handles | Exclusive publications, images, contexts, async pollers, assemblers, Archive and driver handles stay local; create them on the thread that uses them |
 | Subscriptions | `Send` but not `Sync` and not `Clone`; move one to the thread that polls it |

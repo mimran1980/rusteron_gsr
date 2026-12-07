@@ -94,7 +94,8 @@ fn run_pong(running: &AtomicBool, dir: &str) -> Result<(), Box<dyn Error>> {
     while running.load(Ordering::Acquire) {
         subscription.poll_fn(
             |data, _| {
-                let result = publication.try_claim_owned(data.len()).map(|mut claim| {
+                // SAFETY: the claim is committed at once, far inside the unblock timeout
+                let result = unsafe { publication.try_claim_owned(data.len()) }.map(|mut claim| {
                     claim.data().copy_from_slice(data);
                     claim.commit().expect("claim commit failed");
                 });

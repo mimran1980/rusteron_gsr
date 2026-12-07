@@ -246,7 +246,8 @@ fn exclusive_publication_is_created_and_claimed_on_its_own_thread() {
         drop(client);
         for sequence in 0..MESSAGES {
             loop {
-                match local.try_claim_owned(8) {
+                // SAFETY: the claim is committed at once, far inside the unblock timeout
+                match unsafe { local.try_claim_owned(8) } {
                     Ok(mut claim) => {
                         claim.data().copy_from_slice(&sequence.to_le_bytes());
                         claim.commit().unwrap();
@@ -282,7 +283,8 @@ fn closing_a_publication_clone_does_not_invalidate_an_active_claim() {
     let client = connect(&driver);
     let (publication, subscription) = pair(&client, 8602);
     let other = publication.clone();
-    let mut claim = publication.try_claim_owned(8).unwrap();
+    // SAFETY: the claim is committed at once, far inside the unblock timeout
+    let mut claim = unsafe { publication.try_claim_owned(8) }.unwrap();
     other.close().unwrap();
     claim.data().copy_from_slice(b"claimed!");
     claim.commit().unwrap();
@@ -568,7 +570,8 @@ fn committed_claims_publish_payload_and_headers_to_another_thread() {
     let publisher = std::thread::spawn(move || {
         for sequence in 0..MESSAGES {
             loop {
-                if let Ok(mut claim) = publication.try_claim_owned(32) {
+                // SAFETY: the claim is committed at once, far inside the unblock timeout
+                if let Ok(mut claim) = unsafe { publication.try_claim_owned(32) } {
                     claim.data().fill(sequence as u8);
                     claim.data()[..8].copy_from_slice(&sequence.to_le_bytes());
                     claim.set_reserved_value(sequence as i64);

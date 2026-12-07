@@ -434,6 +434,33 @@ fn client_idle_strategy_requires_unsafe() {}
 /// ```
 fn agent_invoker_compiles_inside_unsafe() {}
 
+/// The driver rewrites a claim that stays unfinished past its unblock timeout as padding, and
+/// the claim cannot check that deadline, so taking one is `unsafe`.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(publication: &AeronPublication) { let _ = publication.try_claim_owned(8); }
+/// ```
+fn claiming_on_a_publication_requires_unsafe() {}
+
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(publication: &AeronExclusivePublication) { let _ = publication.try_claim_owned(8); }
+/// ```
+fn claiming_on_an_exclusive_publication_requires_unsafe() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(publication: &AeronPublication) -> Result<(), Box<dyn std::error::Error>> {
+///     // SAFETY: the claim is committed at once, far inside the unblock timeout
+///     let mut claim = unsafe { publication.try_claim_owned(5) }?;
+///     claim.data().copy_from_slice(b"hello");
+///     claim.commit()?;
+///     Ok(())
+/// }
+/// ```
+fn claiming_compiles_inside_unsafe() {}
+
 /// A retained image shares its position with the `Send` subscription, and no borrow ties the
 /// two together, so retaining one is `unsafe`.
 ///

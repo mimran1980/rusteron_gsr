@@ -328,14 +328,18 @@ subscription and publication. `examples/request_response.rs` shows this.
   }
   # Ok(()) }
   ```
-  Zero-copy `try_claim_owned()` returns an `AeronClaim<'_>` that borrows the
+  Zero-copy `try_claim_owned()` is `unsafe` and returns an `AeronClaim<'_>` that borrows the
   publication. An uncommitted claim aborts when dropped. Safe close of another
-  owning clone keeps the claim's owner alive. For example:
+  owning clone keeps the claim's owner alive. The media driver rewrites a claim that stays
+  unfinished past its publication unblock timeout (15 s by default) as padding, and nothing
+  enforces that deadline: commit or abort at once, and never hold a claim across a pause that
+  long. For example:
 
   ```rust,no_run
   # use rusteron_client::*;
   # fn snippet(publication: &AeronPublication, msg: &[u8], idle: &mut BackoffIdleStrategy) -> Result<(), Box<dyn std::error::Error>> {
-  match publication.try_claim_owned(msg.len()) {
+  // SAFETY: the claim is committed at once, far inside the unblock timeout
+  match unsafe { publication.try_claim_owned(msg.len()) } {
       Ok(mut claim) => {
           claim.data().copy_from_slice(msg);
           claim.set_reserved_value(Aeron::nano_clock()); // optional; read with header.reserved_value()
