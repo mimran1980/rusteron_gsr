@@ -412,14 +412,6 @@ fn cnc_read_lends_a_shared_handle() {}
 /// ```
 fn agent_invoker_opt_in_requires_unsafe() {}
 
-/// The idle strategy state also belongs to the background conductor thread.
-///
-/// ```compile_fail,E0133
-/// # use rusteron_client::*;
-/// fn check(client: &Aeron) { client.main_idle_strategy(0); }
-/// ```
-fn client_idle_strategy_requires_unsafe() {}
-
 /// ```no_run
 /// # use rusteron_client::*;
 /// fn check(context: &AeronContext) -> Result<(), AeronCError> {
@@ -427,8 +419,7 @@ fn client_idle_strategy_requires_unsafe() {}
 ///     unsafe { context.set_use_conductor_agent_invoker(true)? };
 ///     let client = Aeron::new(context)?;
 ///     let work = client.main_do_work()?;
-///     // SAFETY: agent-invoker mode, on the thread that calls main_do_work
-///     unsafe { client.main_idle_strategy(work) };
+///     client.main_idle_strategy(work);
 ///     Ok(())
 /// }
 /// ```

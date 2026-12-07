@@ -199,10 +199,8 @@ impl AeronDriver {
 
             // Poll for work until Ctrl+C is pressed
             while !stop.load(Ordering::Acquire) {
-                // SAFETY: this thread called `start(true)` and holds the only handle
-                let work = unsafe { aeron_driver.main_do_work() }.map_err(AeronCError::capture_errmsg)?;
-                // SAFETY: as above
-                unsafe { aeron_driver.main_idle_strategy(work) };
+                let work = aeron_driver.main_do_work().map_err(AeronCError::capture_errmsg)?;
+                aeron_driver.main_idle_strategy(work);
             }
 
             info!("stopping media driver");

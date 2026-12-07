@@ -11402,7 +11402,7 @@ impl<S: ResourceStorage<aeron_context_t>> AeronContext<S> {
     #[inline]
     #[doc = "Whether to use an invoker to control the conductor agent or spawn a thread."]
     #[doc = "# Safety"]
-    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state. The media driver's `main_do_work` and `main_idle_strategy` need `start(true)` to have succeeded on the owning handle, and the thread that runs the main loop to make every call: after `start(false)` they race the driver's conductor thread."]
+    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Calling `main_idle_strategy` outside agent-invoker mode, or from another thread, races the background conductor thread, which owns the idle strategy state."]
     pub unsafe fn set_use_conductor_agent_invoker(&self, value: bool) -> Result<i32, AeronCError> {
         self.inner.check_configurable()?;
         unsafe {
@@ -37845,9 +37845,9 @@ impl<S: ResourceStorage<aeron_driver_t>> AeronDriver<S> {
     #[doc = " Driver must have been created with manual_main_loop set to true."]
     #[doc = ""]
     #[doc = " \n# Return\n 0 for success and -1 for error."]
-    #[doc = "# Safety"]
-    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state. The media driver's `main_do_work` and `main_idle_strategy` need `start(true)` to have succeeded on the owning handle, and the thread that runs the main loop to make every call: after `start(false)` they race the driver's conductor thread."]
-    pub unsafe fn main_do_work(&self) -> Result<i32, AeronCError> {
+    #[doc = ""]
+    #[doc = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it."]
+    pub fn main_do_work(&self) -> Result<i32, AeronCError> {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
             log::info!(
@@ -37869,9 +37869,9 @@ impl<S: ResourceStorage<aeron_driver_t>> AeronDriver<S> {
     #[doc = "Call the Conductor (or Shared) Idle Strategy."]
     #[doc = ""]
     #[doc = "# Parameters\n \n - `work_count` to pass to idle strategy."]
-    #[doc = "# Safety"]
-    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state. The media driver's `main_do_work` and `main_idle_strategy` need `start(true)` to have succeeded on the owning handle, and the thread that runs the main loop to make every call: after `start(false)` they race the driver's conductor thread."]
-    pub unsafe fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
+    #[doc = ""]
+    #[doc = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it."]
+    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
             log::info!(
@@ -76934,9 +76934,9 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = "Call the Conductor Idle Strategy."]
     #[doc = ""]
     #[doc = "# Parameters\n \n - `work_count` to pass to idle strategy."]
-    #[doc = "# Safety"]
-    #[doc = "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state. The media driver's `main_do_work` and `main_idle_strategy` need `start(true)` to have succeeded on the owning handle, and the thread that runs the main loop to make every call: after `start(false)` they race the driver's conductor thread."]
-    pub unsafe fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
+    #[doc = ""]
+    #[doc = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it."]
+    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
         unsafe {
             #[cfg(feature = "log-c-bindings")]
             log::info!(

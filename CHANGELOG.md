@@ -7,7 +7,7 @@ Early history predating the available release tags is grouped separately.
 ## 0.3.7
 
 - Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`. `try_claim_owned` stays safe.
-- Breaking: `AeronContext::set_use_conductor_agent_invoker`, `Aeron::main_idle_strategy`, `AeronDriver::main_do_work` and `AeronDriver::main_idle_strategy` need `unsafe`.
+- Breaking: `AeronContext::set_use_conductor_agent_invoker` needs `unsafe`. `Aeron::main_idle_strategy`, `AeronDriver::main_do_work` and `AeronDriver::main_idle_strategy` stay safe, and their docs say they are only valid when your application owns the main loop.
 - Breaking: a second `AeronDriver::start` returns an error.
 - Breaking: `AeronCnc::read` lends `&AeronCncRef` instead of `&mut AeronCncRef`.
 - Breaking: image callbacks receive `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` (and `AeronImageConstants::subscription` returns the lent form), which cannot poll, read `position`, `reject` or walk the image list.

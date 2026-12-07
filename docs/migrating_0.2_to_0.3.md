@@ -368,12 +368,14 @@ polls it. A retained image from
 [thread safety](thread-safety.md#native-contracts-and-wrapper-traits).
 
 Configure contexts before native initialization. Later setters return an error,
-or panic if the signature has no error result. Enabling the agent invoker and
-`main_idle_strategy()` are `unsafe`: in agent-invoker mode, `main_do_work()` must
-not overlap with registration or cleanup, which `Aeron: Sync` cannot check. See
+or panic if the signature has no error result. Enabling the agent invoker is `unsafe`:
+in agent-invoker mode, `main_do_work()` must not overlap with registration or cleanup,
+which `Aeron: Sync` cannot check. See
 [client agent invoker](thread-safety.md#client-agent-invoker).
-`AeronDriver::main_do_work()` and `main_idle_strategy()` are `unsafe` too: call them
-only after `start(true)`, from the thread that runs the main loop.
+`main_idle_strategy()` and `AeronDriver::main_do_work()` are safe, but call them only
+when your application owns the main loop (agent-invoker mode, or a driver after
+`start(true)`, from the thread that runs the loop): otherwise they race the conductor,
+which is undefined behaviour in the C library that the signature does not check.
 
 To share a client or regular publication, put it in an `Arc` or clone it. See
 [sharing across threads](client-guide.md#sharing-across-threads) for an example

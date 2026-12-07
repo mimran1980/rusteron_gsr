@@ -134,18 +134,26 @@ const IGNORED_NATIVE_POINTERS: &[&str] = &[
 
 /// Calls with a threading contract `Aeron: Send + Sync` cannot check. In agent-invoker mode
 /// Aeron C runs conductor work inline on every thread that adds, closes or drives the client
-/// (`invoker_mode` in `aeron_client_conductor.c`), and the idle strategy writes state that the
-/// background conductor thread also uses, with no invoker check (`aeron_client.c`, unlike
-/// `aeron_main_do_work`). The media driver's main loop calls check neither how the driver was
-/// started nor which thread runs its conductor (`aeronmd.c`). A name list, because no
-/// structural rule can find them: the invoker setter has the signature of every other bool
-/// setter, and nothing in the loop calls' signatures shows their threading contract
-const CONDUCTOR_THREAD_FNS: &[&str] = &[
-    "aeron_context_set_use_conductor_agent_invoker",
+/// (`invoker_mode` in `aeron_client_conductor.c`), so the call that turns the mode on is where
+/// the caller takes on the obligation to make every such call from one thread. A name list,
+/// because no structural rule can find it: the invoker setter has the signature of every
+/// other bool setter
+const CONDUCTOR_THREAD_FNS: &[&str] = &["aeron_context_set_use_conductor_agent_invoker"];
+
+/// Main-loop calls that are safe to call but have a threading contract nothing checks (owner
+/// decision 2026-12-07: generated and safe, since calling them wrongly is plain misuse). The
+/// client's idle strategy writes state the background conductor thread also uses, with no
+/// invoker check (`aeron_client.c`, unlike `aeron_main_do_work`), and the media driver's main
+/// loop calls check neither how the driver was started nor which thread runs its conductor
+/// (`aeronmd.c`). Their docs say so plainly (see [`MAIN_LOOP_MISUSE_DOC`])
+const MAIN_LOOP_FNS: &[&str] = &[
     "aeron_main_idle_strategy",
     "aeron_driver_main_do_work",
     "aeron_driver_main_idle_strategy",
 ];
+
+/// Added to the docs of every [`MAIN_LOOP_FNS`] method
+const MAIN_LOOP_MISUSE_DOC: &str = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it.";
 
 /// Output slots, audited by reading Aeron C: plain structs that a caller allocates empty and
 /// another handle's native call fills with views into memory it does not keep alive. Their own
@@ -341,7 +349,7 @@ impl MethodUnsafety {
             ),
             (
                 self.conductor_thread,
-                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state. The media driver's `main_do_work` and `main_idle_strategy` need `start(true)` to have succeeded on the owning handle, and the thread that runs the main loop to make every call: after `start(false)` they race the driver's conductor thread.",
+                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Calling `main_idle_strategy` outside agent-invoker mode, or from another thread, races the background conductor thread, which owns the idle strategy state.",
             ),
         ];
         reasons
@@ -1317,7 +1325,10 @@ impl CWrapper {
                     }
                 }
                 method_docs.extend(unsafety.docs());
-
+                if MAIN_LOOP_FNS.contains(&method.fn_name.as_str()) {
+                    method_docs.push(quote! { #[doc = ""] });
+                    method_docs.push(quote! { #[doc = #MAIN_LOOP_MISUSE_DOC] });
+                }
 
                 if owned_retained_handler.is_some() {
                     method_docs.push(quote! { #[doc = ""] });
@@ -5706,9 +5717,30 @@ mod tests {
             false,
         );
         let client = api_methods(&bindings, "aeron_t");
-        // C refuses `main_do_work` outside agent-invoker mode, but runs the idle strategy anyway
-        assert_safe(&client, "main_idle_strategy", false);
+        // C refuses `main_do_work` outside agent-invoker mode, but runs the idle strategy anyway;
+        // both are safe, and the idle strategy's docs say plainly that calling it wrongly is misuse
+        assert_safe(&client, "main_idle_strategy", true);
         assert_safe(&client, "main_do_work", true);
+        assert!(
+            client["main_idle_strategy"]
+                .to_token_stream()
+                .to_string()
+                .contains("owns the main loop")
+        );
+    }
+
+    /// The owner's list of safe main-loop calls with an unchecked threading contract
+    #[test]
+    fn main_loop_calls_are_safe_and_documented() {
+        assert_eq!(
+            MAIN_LOOP_FNS,
+            [
+                "aeron_main_idle_strategy",
+                "aeron_driver_main_do_work",
+                "aeron_driver_main_idle_strategy"
+            ]
+        );
+        assert_eq!(CONDUCTOR_THREAD_FNS, ["aeron_context_set_use_conductor_agent_invoker"]);
     }
 
     /// The constants forwarders replace a hand-written `stream_id` and `registration_id`, so a
@@ -5723,21 +5755,18 @@ mod tests {
         }
     }
 
-    /// C checks neither how the driver was started nor which thread runs its conductor
+    /// C checks neither how the driver was started nor which thread runs its conductor, and
+    /// the owner chose safe signatures whose docs say so
     #[test]
-    fn driver_main_loop_calls_require_unsafe() {
+    fn driver_main_loop_calls_are_safe_and_documented() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
         let bindings = crate::parse_bindings(&path);
         let driver = api_methods(&bindings, "aeron_driver_t");
         for name in ["main_do_work", "main_idle_strategy"] {
-            assert_safe(&driver, name, false);
+            assert_safe(&driver, name, true);
+            let docs = driver[name].to_token_stream().to_string();
+            assert!(docs.contains("undefined behaviour in the C library"), "{name}");
         }
-        assert!(
-            driver["main_do_work"]
-                .to_token_stream()
-                .to_string()
-                .contains("# Safety")
-        );
     }
 
     /// The invoker setter has the shape of any bool setter, so only its name can mark it.
@@ -5752,7 +5781,11 @@ mod tests {
             .flat_map(|wrapper| &wrapper.methods)
             .map(|method| method.fn_name.as_str())
             .collect();
-        for name in CONDUCTOR_THREAD_FNS.iter().chain(CONDUCTOR_THREAD_SAFE_FNS) {
+        for name in CONDUCTOR_THREAD_FNS
+            .iter()
+            .chain(MAIN_LOOP_FNS)
+            .chain(CONDUCTOR_THREAD_SAFE_FNS)
+        {
             assert!(functions.contains(name), "{name}");
         }
     }
