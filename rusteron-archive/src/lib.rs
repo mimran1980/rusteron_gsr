@@ -2001,20 +2001,17 @@ mod tests {
             archive.get_max_recorded_position(recording_id)
         );
 
-        // SAFETY: this thread polls the subscription only through the merge
-        let replay_merge = unsafe {
-            AeronArchiveReplayMerge::new(
-                &subscription,
-                archive.clone(),
-                &replay_channel,
-                &replay_destination,
-                &live_destination,
-                recording_id,
-                start_position,
-                Aeron::epoch_clock(),
-                60_000,
-            )
-        }?;
+        let replay_merge = AeronArchiveReplayMerge::new(
+            &subscription,
+            archive.clone(),
+            &replay_channel,
+            &replay_destination,
+            &live_destination,
+            recording_id,
+            start_position,
+            Aeron::epoch_clock(),
+            60_000,
+        )?;
 
         info!(
             "ReplayMerge initialization: recordingId={}, startPosition={}, subscriptionChannel={:?}, replayChannel={:?}, replayDestination={:?}, liveDestination={:?}",

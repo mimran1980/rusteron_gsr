@@ -15,7 +15,7 @@ explicit type annotations and low-level FFI access.
 | Function arguments annotated as the default owning wrapper | Add a storage parameter if the function should also accept borrowed views |
 | Cloning an Archive context or native assembler | Keep one owner. Borrow it, or share a newly created context through `Rc` during setup |
 | Cloning a subscription | Keep one owner and move it to the thread that polls it |
-| `AeronArchiveReplayMerge::new(&subscription, &archive, ...)` | Now `unsafe`. Pass `archive` by value. Pass `archive.clone()` if you use the archive after the merge, and leave it idle until the merge drops. Poll the subscription only through the merge |
+| `AeronArchiveReplayMerge::new(&subscription, &archive, ...)` | Pass `archive` by value. Pass `archive.clone()` if you use the archive after the merge, and leave it idle until the merge drops. The merge borrows the subscription, so drop it before the subscription moves |
 | `image_at_index(i)` or `image_by_session_id(id)` | Now `unsafe`. Never poll the image while another thread polls the subscription or another handle to that image |
 | Cloning a recording descriptor poller | Keep one mutable owner. `poll()` takes `&mut self` and needs a consumer installed by `reset()` |
 | `close()` or `delete()` followed by reuse | These consume the owning handle. Use another owning clone if supported |

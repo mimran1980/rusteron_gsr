@@ -56,8 +56,7 @@ fn persistent_subscription_context_stays_owned_by_rust() {}
 /// ```compile_fail,E0382
 /// # use rusteron_archive::*;
 /// fn check(subscription: &AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
-///     // SAFETY: nothing else polls the subscription
-///     let _merge = unsafe { AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0) }?;
+///     let _merge = AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;
 ///     archive.get_stop_position(0)?;
 ///     Ok(())
 /// }
@@ -69,23 +68,53 @@ fn replay_merge_takes_the_archive() {}
 /// ```no_run
 /// # use rusteron_archive::*;
 /// fn check(subscription: &AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
-///     // SAFETY: this thread alone polls the subscription, one poll after the other
-///     let merge = unsafe { AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0) }?;
+///     let merge = AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;
 ///     merge.poll_fn(|_, _| {}, 10)?;
 ///     let _ = merge.image().position();
 ///     subscription.poll_fn(|_, _| {}, 10)?;
 ///     Ok(())
 /// }
 /// ```
-fn replay_merge_compiles_inside_unsafe() {}
+fn replay_merge_and_its_subscription_poll_on_one_thread() {}
 
-/// A replay merge makes the subscription's image list move on when it polls, and no borrow
-/// stops another thread polling the `Send` subscription meanwhile, so creating one is `unsafe`.
+/// A replay merge makes the subscription's image list move on when it polls, so it borrows the
+/// subscription: the `Send` subscription cannot move to another thread while the merge lives.
 ///
-/// ```compile_fail,E0133
+/// ```compile_fail,E0505
 /// # use rusteron_archive::*;
-/// fn check(subscription: &AeronSubscription, archive: AeronArchive) {
-///     let _ = AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0);
+/// fn check(subscription: AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
+///     let merge = AeronArchiveReplayMerge::new(&subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;
+///     std::thread::spawn(move || drop(subscription));
+///     merge.poll_fn(|_, _| {}, 10)?;
+///     Ok(())
 /// }
 /// ```
-fn creating_a_replay_merge_requires_unsafe() {}
+fn a_replay_merge_keeps_its_subscription_on_this_thread() {}
+
+/// The merge is local, so it cannot be polled from another thread beside its subscription.
+///
+/// ```compile_fail,E0277
+/// # use rusteron_archive::*;
+/// # fn require_send<T: Send>(_: &T) {}
+/// fn check(subscription: &AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
+///     let merge = AeronArchiveReplayMerge::new(subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;
+///     require_send(&merge);
+///     Ok(())
+/// }
+/// ```
+fn a_replay_merge_is_not_send() {}
+
+/// The borrowed subscription cannot be used from another thread either: it is not `Sync`.
+///
+/// ```compile_fail,E0277
+/// # use rusteron_archive::*;
+/// fn check(subscription: AeronSubscription, archive: AeronArchive) -> Result<(), AeronCError> {
+///     let merge = AeronArchiveReplayMerge::new(&subscription, archive, c"", c"", c"", 0, 0, 0, 0)?;
+///     std::thread::scope(|scope| {
+///         scope.spawn(|| subscription.poll_fn(|_, _| {}, 10));
+///     });
+///     merge.poll_fn(|_, _| {}, 10)?;
+///     Ok(())
+/// }
+/// ```
+fn a_replay_merges_subscription_is_not_usable_on_another_thread() {}
