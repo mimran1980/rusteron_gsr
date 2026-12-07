@@ -394,7 +394,7 @@ The labels identify the evidence for each setting:
 
 - [pod]: the pod measurements above.
 - [host]: the host measurements in this file, carried over to pods.
-- DEFERRED: not measured in this file; the reason follows.
+- [untested]: no measurements in this file.
 
 The Kubernetes behaviour relied on here is documented in:
 
@@ -415,15 +415,15 @@ The host settings' sources are listed under [Tuning on x86-64 Linux](https://git
   - Or put the NIC's queue interrupts on the receiver's CPU. Choose one; together they gained nothing.
   - Both helped only on isolated CPUs.
 - [host] Isolation of the CPUs kubelet hands out. Use `isolcpus=nohz,domain,managed_irq,<CPUs> nohz_full=<CPUs> rcu_nocbs=<CPUs> irqaffinity=<reserved CPUs>`. On a host, isolation cut IPC p99.99 from 2.5 to 0.8 to 1.0 µs.
-  - DEFERRED (needs a pinned-core pod run on a Kubernetes node): in pods. The kernel doesn't balance load across isolated CPUs, so non-Guaranteed pods in kubelet's shared pool would pile up on them. Keep such nodes for Guaranteed pods.
+  - [untested] in pods. The kernel doesn't balance load across isolated CPUs, so non-Guaranteed pods in kubelet's shared pool would pile up on them. Keep such nodes for Guaranteed pods.
 - [host] A tuned kernel on top of isolation:
   - The options were `nosmt idle=poll rcu_nocb_poll nowatchdog nmi_watchdog=0 nosoftlockup skew_tick=1 transparent_hugepage=never audit=0`.
   - They cut the UDP p50 from 38.6 to 34.9 µs, and left IPC unchanged.
   - With `idle=poll`, an idle CPU spins instead of entering a C-state.
-  - DEFERRED (needs an AWS instance type that lets the guest set C-states): On AWS instance types that let the guest control C-states, AWS's `intel_idle.max_cstate=1 processor.max_cstate=1` is the milder alternative. Use one or the other (see [AWS](docs/tuning_x86_64_linux.md#aws)).
+  - [untested] On AWS instance types that let the guest control C-states, AWS's `intel_idle.max_cstate=1 processor.max_cstate=1` is the milder alternative. Use one or the other (see [AWS](docs/tuning_x86_64_linux.md#aws)).
 - [host] Archive nodes. `vm.dirty_bytes` and `vm.dirty_background_bytes` (see the archive section) are node-wide too.
 
-Applying the node settings. None of the settings above can go in a pod spec. `net.core.busy_read` isn't a namespaced sysctl, so `securityContext.sysctls` can't set it, and [Kubernetes](https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/) allows no `net.*` sysctls with `hostNetwork`. DEFERRED (needs a run on a managed Kubernetes service (AKS, EKS or OpenShift)): by platform:
+Applying the node settings. None of the settings above can go in a pod spec. `net.core.busy_read` isn't a namespaced sysctl, so `securityContext.sysctls` can't set it, and [Kubernetes](https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/) allows no `net.*` sysctls with `hostNetwork`. [untested] by platform:
 
 - AKS:
   - [Custom node configuration](https://learn.microsoft.com/en-us/azure/aks/custom-node-configuration-reference) sets the socket buffer limits and transparent huge pages per node pool (`az aks nodepool add --linux-os-config`).
@@ -445,8 +445,8 @@ Applying the node settings. None of the settings above can go in a pod spec. `ne
   - On k3s these go in `/etc/rancher/k3s/config.yaml` as `kubelet-arg`.
   - kubelet refuses to start with a state file from another policy. Stop it, delete `/var/lib/kubelet/cpu_manager_state`, then start it.
 - [pod] Room for the pod. Other pods' CPU requests count against the allocatable CPUs.
-- DEFERRED (needs a pinned-core pod run on a Kubernetes node): Whole cores with SMT on. The static policy's `full-pcpus-only=true` option keeps a container's CPUs on whole cores, but rejects odd CPU requests. With `nosmt` it doesn't matter.
-- DEFERRED (needs a pinned-core pod run on a Kubernetes node): Nothing on the reserved CPUs:
+- [untested] Whole cores with SMT on. The static policy's `full-pcpus-only=true` option keeps a container's CPUs on whole cores, but rejects odd CPU requests. With `nosmt` it doesn't matter.
+- [untested] Nothing on the reserved CPUs:
   - Without the [`strict-cpu-reservation`](https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/) option, pods in the shared pool also run on the reserved CPUs, which take the interrupts.
   - With it, only system daemons do. It is GA from Kubernetes 1.35.
   - Turning it on needs the same `cpu_manager_state` reset.
@@ -472,7 +472,7 @@ Aeron uses memory-mapped files in `AERON_DIR` for IPC. The driver and every clie
   - It needs no access to the host, so it passes the Pod Security Standards' baseline and restricted profiles.
   - The cost is a driver's CPUs in every pod, which is 3 for a dedicated UDP driver.
   - The pod's own `/dev/shm` can't replace the volume, because it is usually capped at 64 MiB, while one IPC publication with Aeron's default 64 MiB terms needs about 192 MiB.
-- DEFERRED (needs a pod layout with one driver per node): One driver per node, shared by several app pods (a DaemonSet, say). The pods must share a directory on the node.
+- [untested] One driver per node, shared by several app pods (a DaemonSet, say). The pods must share a directory on the node.
   - `hostPath` for just that directory, on the node's hugetlbfs mount, keeps the huge pages. The driver pod must request `hugepages-2Mi` covering all its log buffers, because kubelet caps each pod's huge pages at its request, and a page fault beyond that kills the process with `SIGBUS`.
     - With non-sparse term buffers the driver touches every page as it creates a log, so its clients should map pages that already exist. Whether a client pod with no huge-page request can still fault one in was not checked.
     - Size the mount (`size=`) or set `AERON_PERFORM_STORAGE_CHECKS=false`.
@@ -489,7 +489,7 @@ Aeron uses memory-mapped files in `AERON_DIR` for IPC. The driver and every clie
 - [host] UDP. Use a dedicated driver with a `noop` sender and receiver each pinned, which is 3 CPUs with the conductor.
   - Short of CPUs, SHARED_NETWORK (2 CPUs) gave the same UDP latency and throughput.
   - SHARED gave 12% less throughput.
-- DEFERRED (needs a pinned-core pod run on a Kubernetes node): Pinning inside the container, in a pod. Inside a container the CPU numbers aren't known in advance. Set `AERON_DRIVER_CPUSET_AFFINITY=true`, and Aeron reads the `AERON_*_CPU_AFFINITY` values as indexes into the container's cpuset, with 0 for its first CPU, and so on.
+- [untested] Pinning inside the container, in a pod. Inside a container the CPU numbers aren't known in advance. Set `AERON_DRIVER_CPUSET_AFFINITY=true`, and Aeron reads the `AERON_*_CPU_AFFINITY` values as indexes into the container's cpuset, with 0 for its first CPU, and so on.
   - This needs cgroup v2. rusteron's `media_driver` applies it, as `aeronmd` does.
   - It has not been run in a pod.
 
@@ -502,14 +502,14 @@ Aeron uses memory-mapped files in `AERON_DIR` for IPC. The driver and every clie
 
 #### Networking
 
-- DEFERRED (needs a measurement that has not been run yet): UDP from a pod. The UDP results here used the host's network stack, and a CNI overlay adds network processing. For low-latency UDP between nodes, use `hostNetwork: true` and measure it. A VF cannot be assigned to a pod instead, because the [SR-IOV device plugin's README](https://github.com/k8snetworkplumbingwg/sriov-network-device-plugin/blob/master/README.md) says the SR-IOV CNI "doesn't support running in a virtualized environment".
+- [untested] UDP from a pod. The UDP results here used the host's network stack, and a CNI overlay adds network processing. For low-latency UDP between nodes, use `hostNetwork: true` and measure it. A VF cannot be assigned to a pod instead, because the [SR-IOV device plugin's README](https://github.com/k8snetworkplumbingwg/sriov-network-device-plugin/blob/master/README.md) says the SR-IOV CNI "doesn't support running in a virtualized environment".
 - [host] Receiver windows. 2 MiB socket buffers and receiver window lifted throughput from 1.9 to 13 M msgs/s. Across regions, size the window to the round trip (16 MiB for 53 ms gave 119 MB/s).
 - [host] Jumbo frames. MTU 9000 with `AERON_MTU_LENGTH=8192` inside the VNet doubled throughput again.
 - [host] Avoid packet loss before anything else. 0.1% loss cost a third of the throughput, and a lost request or reply waited about 100 ms.
 
 #### An archive
 
-- DEFERRED (needs a measurement that has not been run yet): in a pod:
+- [untested] in a pod:
   - Run the archive in its own Guaranteed container with at least 2 whole CPUs. On a host, confining the whole JVM to one CPU cost 25% of recording throughput; a core of its own for the recorder got it back.
   - Put the archive directory on a volume sized for throughput, such as Premium SSD v2 on Azure, or local NVMe through a local persistent volume only if the archive is replicated elsewhere.
   - Use file sync level 0, with the node's `vm.dirty_*` limits raised for bursts.
