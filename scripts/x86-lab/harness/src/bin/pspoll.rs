@@ -155,7 +155,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             plain.push(client.until("subscription", 10, || adding.poll())?);
         }
         client.until("images", 10, || {
-            Ok(plain.iter().all(|s| s.image_at_index(0).is_some()).then_some(()))
+            // SAFETY: this thread alone uses the subscriptions, and the probe handles drop at once
+            Ok(plain.iter().all(|s| unsafe { s.image_at_index(0) }.is_some()).then_some(()))
         })?;
 
         let rounds = (POLLS / n).max(20_000);

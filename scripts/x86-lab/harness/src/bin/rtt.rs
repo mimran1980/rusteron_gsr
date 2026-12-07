@@ -88,9 +88,13 @@ fn main() {
         .poll_blocking(Duration::from_secs(5))
         .unwrap();
     wait_until("pong", 30, || {
-        publication.is_connected() && subscription.image_at_index(0).is_some() && pong_ready.load(Ordering::Acquire)
+        // SAFETY: this thread alone uses the subscription and its images, and the probe handle drops at once
+        publication.is_connected()
+            && unsafe { subscription.image_at_index(0) }.is_some()
+            && pong_ready.load(Ordering::Acquire)
     });
-    let image = subscription.image_at_index(0).unwrap();
+    // SAFETY: this thread alone uses the subscription and polls only this image
+    let image = unsafe { subscription.image_at_index(0) }.unwrap();
     pin(ping_cpu);
 
     let budget = Duration::from_secs(std::env::var("RTT_SECONDS").map_or(20, |s| s.parse().unwrap()));
@@ -188,7 +192,8 @@ fn run_pong(
         .poll_blocking(Duration::from_secs(5))
         .unwrap();
     if let Some(ready) = ready {
-        wait_until("ping", 30, || subscription.image_at_index(0).is_some());
+        // SAFETY: this thread alone uses the subscription, and the probe handle drops at once
+        wait_until("ping", 30, || unsafe { subscription.image_at_index(0) }.is_some());
         ready.store(true, Ordering::Release);
     }
     pin(cpu);

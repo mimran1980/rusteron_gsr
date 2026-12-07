@@ -466,7 +466,8 @@ fn consume(
     let mut idle = BusySpinIdleStrategy::new();
     while shared.running.load(Relaxed) {
         let Some(image) = image.as_ref() else {
-            image = subscription.image_by_session_id(session);
+            // SAFETY: this thread alone uses the subscription and polls only this image
+            image = unsafe { subscription.image_by_session_id(session) };
             idle.idle(0);
             continue;
         };
