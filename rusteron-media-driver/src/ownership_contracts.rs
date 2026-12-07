@@ -2,8 +2,8 @@
 //! Run with `cargo test --doc ownership_contracts --features static`.
 
 /// Aeron C does not check that the conductor was left to the calling thread by `start(true)`,
-/// so calling the main loop wrongly is misuse the safe signature cannot catch (owner decision:
-/// safe, with the contract in the docs).
+/// so calling the main loop wrongly is misuse the safe signature cannot catch (safe by design,
+/// with the contract in the docs).
 ///
 /// ```no_run
 /// # use rusteron_media_driver::*;

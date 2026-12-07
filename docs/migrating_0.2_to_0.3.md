@@ -670,7 +670,9 @@ independent values.
 
 `addr()` on a counter returns a raw pointer. Use `addr_atomic()` with an explicit
 atomic ordering for safe concurrent access. On `AeronCountersReader` it returns an
-`AeronCounterLoad`, which can only `load`: Aeron C reads counters with plain loads,
+`AeronCounterLoad`, whose `load()` takes no ordering and always loads with acquire
+semantics (a relaxed load and a fence, as the counters can sit in a read-only mapping),
+and which can only load: Aeron C reads counters with plain loads,
 so only a counter's owner may store to it, through `AeronCounter::addr_atomic()`.
 
 ## Archive ownership and strings

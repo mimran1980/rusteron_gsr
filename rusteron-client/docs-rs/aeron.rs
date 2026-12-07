@@ -936,10 +936,13 @@ impl<T: NativeResource> Lent<'_, T> {
 #[doc = " covers memory another process may change, and the text is validated on the copy."]
 #[doc = ""]
 #[doc = " The bytes are read one relaxed atomic byte load at a time, so no `&[u8]` ever covers live"]
-#[doc = " memory. Aeron's own writes are plain stores, outside Rust's memory model, so this is not a"]
-#[doc = " synchronised read: if the driver rewrites the record at that moment the copy can be stale"]
-#[doc = " or torn. A caller that needs to know checks the record's state before and after (see"]
-#[doc = " `CounterRecordCopy`). The copy itself is plain owned memory."]
+#[doc = " memory. Aeron's own writes are plain stores, so this is not a synchronised read: if the"]
+#[doc = " driver rewrites the record at that moment the copy can be stale or torn. With a driver in"]
+#[doc = " another process the read is a racy read of shared memory, outside the Rust memory model;"]
+#[doc = " with a driver in the same process, a copy that overlaps a driver write is formally a data"]
+#[doc = " race, which atomic byte loads do not remove. A caller that needs to know checks the"]
+#[doc = " record's state before and after (see `CounterRecordCopy`). The copy itself is plain owned"]
+#[doc = " memory."]
 #[allow(dead_code)]
 pub(crate) struct LiveCopy<const N: usize> {
     bytes: [u8; N],
@@ -25997,7 +26000,7 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     #[doc = ""]
     #[doc = "# Parameters\n \n - `work_count` to pass to idle strategy."]
     #[doc = ""]
-    #[doc = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it."]
+    #[doc = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it. For a driver, `AeronDriver::start(false)` followed by `main_do_work()` on one thread runs the conductor on two threads at once, which corrupts its state. For the client, `main_idle_strategy` from another thread in the default (background conductor) mode races the conductor's idle-strategy state: formally undefined behaviour, in practice wrong idle timing."]
     pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) -> () {
         unsafe {
             #[cfg(feature = "log-c-bindings")]

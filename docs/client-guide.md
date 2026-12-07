@@ -463,7 +463,13 @@ AeronCnc::read(dir, |cnc| {
 
 The counter reads come in two forms. The safe default copies each counter's key and
 label to the stack and skips a counter the driver reclaims meanwhile: `foreach_counter_fn`,
-`find_by_type_id`, `get_counter_key` and `get_counter_label`. The `unsafe` fast form lends
+`find_by_type_id`, `get_counter_key` and `get_counter_label`. A reclaimed counter is
+detected, not ruled out: Aeron C marks it reclaimed and then zeroes the key with no barrier,
+so on a weakly ordered CPU (aarch64) a partly zeroed key can pass the state checks, and a
+label can be rewritten in place while the counter stays allocated. Aeron writes these
+records with plain stores: with a driver in another process a copy is a racy read outside
+the Rust memory model, and with an embedded driver in the same process it is a residual
+formal data race. The `unsafe` fast form lends
 the live bytes with no copy and no check: `foreach_counter_unchecked` and
 `counter_key_bytes`, valid only while the driver cannot free or reuse a counter. For
 buffer claims, `try_claim_owned` is the safe route, and the raw `AeronBufferClaim`

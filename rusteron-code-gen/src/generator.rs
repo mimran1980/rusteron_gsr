@@ -140,8 +140,14 @@ const IGNORED_NATIVE_POINTERS: &[&str] = &[
 /// other bool setter
 const CONDUCTOR_THREAD_FNS: &[&str] = &["aeron_context_set_use_conductor_agent_invoker"];
 
-/// Main-loop calls that are safe to call but have a threading contract nothing checks (owner
-/// decision 2026-12-07: generated and safe, since calling them wrongly is plain misuse). The
+/// Calls that walk a caller's buffer as a sequence of 512-byte metadata records, found by reading
+/// Aeron C: `aeron_counters_reader_foreach_metadata` does not check that a whole record fits and
+/// passes each record's `label_length` on unclamped. A name list, because the signature is a plain
+/// byte buffer and length like any other safe call
+const RECORD_BUFFER_FNS: &[&str] = &["aeron_counters_reader_foreach_metadata"];
+
+/// Main-loop calls that are safe to call but have a threading contract nothing checks (generated
+/// and safe by design, since calling them wrongly is plain misuse). The
 /// client's idle strategy writes state the background conductor thread also uses, with no
 /// invoker check (`aeron_client.c`, unlike `aeron_main_do_work`), and the media driver's main
 /// loop calls check neither how the driver was started nor which thread runs its conductor
@@ -153,7 +159,7 @@ const MAIN_LOOP_FNS: &[&str] = &[
 ];
 
 /// Added to the docs of every [`MAIN_LOOP_FNS`] method
-const MAIN_LOOP_MISUSE_DOC: &str = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it.";
+const MAIN_LOOP_MISUSE_DOC: &str = "Call this only when your application owns the main loop: the client in agent-invoker mode, or a driver started with `start(true)`, from the one thread that runs the loop. Calling it while the conductor thread runs is misuse that races the conductor and is undefined behaviour in the C library. This safe signature does not check it. For a driver, `AeronDriver::start(false)` followed by `main_do_work()` on one thread runs the conductor on two threads at once, which corrupts its state. For the client, `main_idle_strategy` from another thread in the default (background conductor) mode races the conductor's idle-strategy state: formally undefined behaviour, in practice wrong idle timing.";
 
 /// Output slots, audited by reading Aeron C: plain structs that a caller allocates empty and
 /// another handle's native call fills with views into memory it does not keep alive. Their own
@@ -262,6 +268,8 @@ struct MethodUnsafety {
     follows_slot_pointers: bool,
     /// See [`CONDUCTOR_THREAD_FNS`]
     conductor_thread: bool,
+    /// See [`RECORD_BUFFER_FNS`]
+    record_buffer: bool,
 }
 
 impl MethodUnsafety {
@@ -315,6 +323,7 @@ impl MethodUnsafety {
             raw_lifecycle,
             follows_slot_pointers,
             conductor_thread: CONDUCTOR_THREAD_FNS.contains(&fn_name),
+            record_buffer: RECORD_BUFFER_FNS.contains(&fn_name),
         }
     }
 
@@ -326,6 +335,7 @@ impl MethodUnsafety {
             || self.raw_lifecycle
             || self.follows_slot_pointers
             || self.conductor_thread
+            || self.record_buffer
     }
 
     fn docs(&self) -> Vec<TokenStream> {
@@ -357,6 +367,10 @@ impl MethodUnsafety {
             (
                 self.conductor_thread,
                 "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Calling `main_idle_strategy` outside agent-invoker mode, or from another thread, races the background conductor thread, which owns the idle strategy state.",
+            ),
+            (
+                self.record_buffer,
+                "C steps through the buffer in 512-byte metadata records and checks neither that a whole record fits nor each record's `label_length`. The buffer must hold a whole number of 512-byte records, be 8-byte aligned, and every record's `label_length` must be at most 380 (as in a counters metadata buffer). Anything else is an out-of-bounds read.",
             ),
         ];
         reasons
@@ -5678,7 +5692,7 @@ mod tests {
             let slots = bindings
                 .wrappers
                 .values()
-                .filter(|wrapper| wrapper.is_output_slot())
+                .filter(|wrapper| looks_like_output_slot(wrapper, &bindings.wrappers))
                 .map(|wrapper| wrapper.type_name.as_str())
                 .collect_vec();
             assert!(slots.iter().all(|slot| *slot == "aeron_buffer_claim_t"), "{slots:?}");
@@ -5707,7 +5721,42 @@ mod tests {
         );
     }
 
-    /// The owner's list of safe main-loop calls with an unchecked threading contract
+    /// `aeron_counters_reader_foreach_metadata` walks a caller's buffer in whole 512-byte records
+    /// without checking that one fits, and trusts each record's `label_length`
+    #[test]
+    fn foreach_metadata_walks_a_caller_buffer_and_is_unsafe() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
+        let bindings = crate::parse_bindings(&path);
+        let reader = api_methods(&bindings, "aeron_counters_reader_t");
+        for name in ["foreach_metadata", "foreach_metadata_fn"] {
+            assert_safe(&reader, name, false);
+            let docs = reader[name].to_token_stream().to_string();
+            assert!(docs.contains("whole number of"), "{name} lacks its Safety section");
+        }
+    }
+
+    /// Counter memory can be a read-only mapping, where std guarantees only relaxed atomic loads
+    /// (an acquire load needs a relaxed load and an acquire fence). A scan of the source, since
+    /// both orderings read the same on every CPU the tests run on
+    #[test]
+    fn counter_reads_use_relaxed_loads_with_fences() {
+        let source = include_str!("aeron_custom.rs");
+        let start = source.find("pub(crate) struct CounterRecordCopy").unwrap();
+        let end = start + source[start..].find("\nimpl Aeron {").unwrap();
+        let counters = &source[start..end];
+        assert!(counters.contains("fence("), "no fence in the counter reads");
+        for line in counters.lines() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains(".load(") {
+                assert!(
+                    !code.contains("Acquire") && !code.contains("SeqCst") && !code.contains("order"),
+                    "load with a stronger ordering than Relaxed: {line}"
+                );
+            }
+        }
+    }
+
+    /// The list of safe main-loop calls with an unchecked threading contract
     #[test]
     fn main_loop_calls_are_safe_and_documented() {
         assert_eq!(
@@ -5734,7 +5783,7 @@ mod tests {
     }
 
     /// C checks neither how the driver was started nor which thread runs its conductor, and
-    /// the owner chose safe signatures whose docs say so
+    /// the signatures are safe by design and their docs say so
     #[test]
     fn driver_main_loop_calls_are_safe_and_documented() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
@@ -5762,6 +5811,7 @@ mod tests {
         for name in CONDUCTOR_THREAD_FNS
             .iter()
             .chain(MAIN_LOOP_FNS)
+            .chain(RECORD_BUFFER_FNS)
             .chain(CONDUCTOR_THREAD_SAFE_FNS)
         {
             assert!(functions.contains(name), "{name}");

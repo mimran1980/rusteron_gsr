@@ -2570,9 +2570,7 @@ mod tests {
                     "on counter key={:?}, label={:?} registration_id={registration_id}, counter_id={counter_id}, value={}, {counters_reader:?}",
                     counters_reader.get_counter_key(counter_id),
                     counters_reader.get_counter_label(counter_id, 1000),
-                    counters_reader
-                        .addr_atomic(counter_id)
-                        .load(std::sync::atomic::Ordering::Acquire)
+                    counters_reader.addr_atomic(counter_id).load()
                 );
 
                 assert_eq!(

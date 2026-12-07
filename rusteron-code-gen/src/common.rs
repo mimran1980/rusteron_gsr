@@ -523,10 +523,13 @@ impl<T: NativeResource> Lent<'_, T> {
 /// covers memory another process may change, and the text is validated on the copy.
 ///
 /// The bytes are read one relaxed atomic byte load at a time, so no `&[u8]` ever covers live
-/// memory. Aeron's own writes are plain stores, outside Rust's memory model, so this is not a
-/// synchronised read: if the driver rewrites the record at that moment the copy can be stale
-/// or torn. A caller that needs to know checks the record's state before and after (see
-/// `CounterRecordCopy`). The copy itself is plain owned memory.
+/// memory. Aeron's own writes are plain stores, so this is not a synchronised read: if the
+/// driver rewrites the record at that moment the copy can be stale or torn. With a driver in
+/// another process the read is a racy read of shared memory, outside the Rust memory model;
+/// with a driver in the same process, a copy that overlaps a driver write is formally a data
+/// race, which atomic byte loads do not remove. A caller that needs to know checks the
+/// record's state before and after (see `CounterRecordCopy`). The copy itself is plain owned
+/// memory.
 // Used by the generated crates, not by rusteron-code-gen, which compiles this file too
 #[allow(dead_code)]
 pub(crate) struct LiveCopy<const N: usize> {
@@ -544,7 +547,9 @@ impl<const N: usize> LiveCopy<N> {
         let len = if src.is_null() { 0 } else { len.min(N) };
         let mut bytes = [0u8; N];
         for (index, byte) in bytes[..len].iter_mut().enumerate() {
-            // SAFETY: the caller guarantees `len.min(N)` readable bytes
+            // SAFETY: the caller guarantees `len.min(N)` readable bytes. A byte load that overlaps
+            // an Aeron plain store in the same process is a formal data race that no Rust-side
+            // code can remove; no slice or `&str` is formed over these bytes
             *byte = unsafe { std::sync::atomic::AtomicU8::from_ptr(src.add(index).cast_mut()) }
                 .load(std::sync::atomic::Ordering::Relaxed);
         }

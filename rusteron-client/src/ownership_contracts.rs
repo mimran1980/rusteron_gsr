@@ -663,7 +663,7 @@ fn counters_reader_atomic_cannot_store() {}
 ///
 /// ```no_run
 /// # use rusteron_client::*;
-/// fn check(reader: &AeronCountersReader) -> i64 { reader.addr_atomic(0).load(std::sync::atomic::Ordering::Acquire) }
+/// fn check(reader: &AeronCountersReader) -> i64 { reader.addr_atomic(0).load() }
 /// ```
 fn counters_reader_atomic_loads() {}
 

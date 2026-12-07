@@ -1058,13 +1058,22 @@ impl AeronUriStringBuilder {
 /// The key and label of one counter, copied out of the driver's metadata record. The one
 /// implementation behind the key and label getters and the counter scan callbacks.
 ///
-/// The record's `state` is loaded with `Acquire` before the copy and again after it, and the
-/// copy exists only if both loads say `ALLOCATED`. Aeron sets `RECLAIMED` before it zeroes a
-/// key, and writes a new key and label before it sets `ALLOCATED` again, so a copy that
-/// passes was not taken across a reclaim. That makes a stale or reclaimed counter
-/// detectable, not impossible: a counter freed and reallocated between the two loads (which
-/// Aeron delays by its free-for-reuse timeout) is not seen, and Aeron's own writes are plain
-/// stores outside Rust's memory model, so the copy is never a synchronised read.
+/// The record's `state` is read before the copy and again after it (a relaxed load plus an
+/// acquire fence, because the mapping can be read-only), and the copy exists only if both
+/// loads say `ALLOCATED`. That makes a stale or reclaimed counter detectable, not
+/// impossible:
+/// - Aeron C sets `RECLAIMED` and then zeroes the key with no barrier between them, so on a
+///   weakly ordered CPU (aarch64) the zeroing can become visible first, and a partly zeroed key
+///   can pass both state checks with no reuse at all.
+/// - A counter freed and reallocated between the two loads (which Aeron delays by its
+///   free-for-reuse timeout) is not seen.
+/// - A label can be rewritten in place while the counter stays allocated
+///   (`update_label`, `append_to_label`), which the state cannot show.
+///
+/// Aeron's own writes are plain stores. For a driver in another process the copy is a racy
+/// read of shared memory, outside the Rust memory model; with an embedded driver in the same
+/// process it is a residual formal data race. Neither can be fixed from the Rust side. No slice
+/// is formed over the live bytes, and only the copy is validated.
 pub(crate) struct CounterRecordCopy {
     key: LiveCopy<{ AeronCountersReader::MAX_KEY_LENGTH }>,
     label: LiveCopy<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>,
@@ -1078,7 +1087,25 @@ impl CounterRecordCopy {
     /// open for the call, as Aeron's counter scans pass it and as
     /// `aeron_counters_reader_metadata_key` returns it
     pub(crate) unsafe fn read(key: *const u8) -> Option<Self> {
-        use std::sync::atomic::{AtomicI32, Ordering::Acquire};
+        // SAFETY: the caller upholds the contract above
+        unsafe { Self::read_fields(key, true) }
+    }
+
+    /// Like [`Self::read`] but copies only the key, with an empty label, for a scan whose
+    /// predicate looks at nothing else
+    ///
+    /// # Safety
+    /// As [`Self::read`]
+    pub(crate) unsafe fn read_key(key: *const u8) -> Option<Self> {
+        // SAFETY: the caller upholds the contract above
+        unsafe { Self::read_fields(key, false) }
+    }
+
+    unsafe fn read_fields(key: *const u8, with_label: bool) -> Option<Self> {
+        use std::sync::atomic::{
+            AtomicI32, fence,
+            Ordering::{Acquire, Relaxed},
+        };
         if key.is_null() {
             return None;
         }
@@ -1086,7 +1113,8 @@ impl CounterRecordCopy {
         // SAFETY: the caller's pointer lies `offset` bytes into a record inside the mapping
         let record = unsafe { key.sub(offset) }.cast::<aeron_counter_metadata_descriptor_t>().cast_mut();
         // SAFETY: both fields are aligned `i32`s of that record, which Aeron accesses with
-        // acquire and release operations
+        // acquire and release operations. The mapping can be read-only (the CnC file), where std
+        // allows only relaxed loads, so each acquire is a relaxed load followed by a fence
         let (state, label_length) = unsafe {
             (
                 AtomicI32::from_ptr(&raw mut (*record).state),
@@ -1094,10 +1122,16 @@ impl CounterRecordCopy {
             )
         };
         let allocated = AERON_COUNTER_RECORD_ALLOCATED as i32;
-        if state.load(Acquire) != allocated {
+        let first = state.load(Relaxed);
+        fence(Acquire);
+        if first != allocated {
             return None;
         }
-        let label_length = label_length.load(Acquire).clamp(0, AERON_COUNTER_MAX_LABEL_LENGTH as i32) as usize;
+        let label_length = if with_label {
+            label_length.load(Relaxed).clamp(0, AERON_COUNTER_MAX_LABEL_LENGTH as i32) as usize
+        } else {
+            0
+        };
         // SAFETY: the key and label fields are inside the record, and the lengths are capped
         let copy = unsafe {
             Self {
@@ -1106,8 +1140,8 @@ impl CounterRecordCopy {
             }
         };
         // The fence keeps the byte loads above from being reordered past the second state load
-        std::sync::atomic::fence(Acquire);
-        (state.load(Acquire) == allocated).then_some(copy)
+        fence(Acquire);
+        (state.load(Relaxed) == allocated).then_some(copy)
     }
 
     /// All [`AeronCountersReader::MAX_KEY_LENGTH`] key bytes, zero padded
@@ -1142,10 +1176,14 @@ impl AeronCountersReader {
 pub struct AeronCounterLoad(std::sync::atomic::AtomicI64);
 
 impl AeronCounterLoad {
-    /// Load the value, as [`std::sync::atomic::AtomicI64::load`].
+    /// Load the value with acquire ordering. The counters can sit in a read-only mapping
+    /// (the CnC file), where std allows only relaxed loads, so this is a relaxed load followed
+    /// by an acquire fence.
     #[inline]
-    pub fn load(&self, order: std::sync::atomic::Ordering) -> i64 {
-        self.0.load(order)
+    pub fn load(&self) -> i64 {
+        let value = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
+        value
     }
 }
 
@@ -1196,7 +1234,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
                     // SAFETY: C passes the record's `key` field. The driver zeroes a key when it
                     // frees the counter, so the predicate gets a copy, and a counter that is no
                     // longer allocated is skipped.
-                    let Some(record) = (unsafe { CounterRecordCopy::read(key) }) else {
+                    let Some(record) = (unsafe { CounterRecordCopy::read_key(key) }) else {
                         return;
                     };
                     if (search.predicate)(record.key()) {
@@ -1377,16 +1415,22 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     /// The safe, copying default; [`Self::counter_key_bytes`] is the unsafe zero-copy form.
     ///
     /// An error if the counter is not allocated. To keep a reclaimed counter from being read,
-    /// the record's state is loaded with `Acquire` before the copy and again after it, and the
-    /// counter counts as gone unless both loads say allocated. The bytes are copied with
-    /// relaxed atomic loads, so nothing forms a slice over live memory, and are validated, if
-    /// at all, only on the copy.
+    /// the record's state is read before the copy and again after it, and the counter counts
+    /// as gone unless both reads say allocated. The bytes are copied with relaxed atomic
+    /// loads, so nothing forms a slice over live memory, and are validated, if at all, only on
+    /// the copy.
     ///
-    /// What is not guaranteed: Aeron's own writes to a record are plain stores, outside
-    /// Rust's memory model, so the copy is not a synchronised read. A stale or reclaimed
-    /// counter is detectable, not impossible: a counter freed and reallocated between the
-    /// two state loads, which Aeron holds off by its free-for-reuse timeout, would pass with
-    /// a mixed key
+    /// What is not guaranteed:
+    /// - Aeron C marks a counter `RECLAIMED` and then zeroes its key with no barrier between
+    ///   the two, so on a weakly ordered CPU (aarch64) a partly zeroed key can pass both state
+    ///   checks with no reuse at all.
+    /// - A counter freed and reallocated between the two state reads, which Aeron holds off by
+    ///   its free-for-reuse timeout, would pass with a mixed key.
+    /// - A label can be rewritten in place while the counter stays allocated
+    ///   (`update_label`, `append_to_label`), so a copy of it can be mixed.
+    /// - Aeron's own writes are plain stores. With a driver in another process the copy is a
+    ///   racy read of shared memory, outside the Rust memory model; with an embedded driver in
+    ///   the same process it is a residual formal data race. No Rust-side code can remove it.
     #[inline]
     pub fn get_counter_key(&self, counter_id: i32) -> Result<Vec<u8>, AeronCError> {
         let mut dst = Vec::with_capacity(AeronCountersReader::MAX_KEY_LENGTH);
@@ -1472,8 +1516,11 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
                 "get_counter_value: counter has no address",
             ));
         }
-        // the driver writes counters while we read them, so read atomically
-        Ok(unsafe { std::sync::atomic::AtomicI64::from_ptr(value) }.load(std::sync::atomic::Ordering::Acquire))
+        // The driver writes counters while we read them, so read atomically. The mapping can be
+        // read-only, where std allows only relaxed loads: acquire is a fence after the load.
+        let loaded = unsafe { std::sync::atomic::AtomicI64::from_ptr(value) }.load(std::sync::atomic::Ordering::Relaxed);
+        std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
+        Ok(loaded)
     }
 }
 
@@ -1561,8 +1608,12 @@ impl<S: ResourceStorage<aeron_buffer_claim_t>> AeronBufferClaim<S> {
 /// by default) is not enforced. A claim held across a pause longer than that, such as a
 /// stopped thread or a debugger, can be reclaimed by the driver as abandoned: it rewrites
 /// the frame header as padding, racing any header write, such as
-/// [`Self::set_reserved_value`] or the commit, that comes later. This is a documented limit,
-/// not an `unsafe` contract: finish the claim promptly
+/// [`Self::set_reserved_value`] or the commit, that comes later. A pause is not needed: a
+/// claim kept for more than the timeout while the same thread keeps publishing can be padded by
+/// the driver, and once the log wraps a later `try_claim_owned` can cover the same bytes, so
+/// two live `&mut [u8]` from safe code alias one another, and the stale commit writes a header
+/// into a newer frame. This is a documented limit, not an `unsafe` contract: the caller must
+/// commit or abort promptly, well inside the timeout
 pub struct AeronClaim<'a> {
     // Only successful native claims become guards, so both pointers are non-null.
     // The native output struct remains separate from this owned Rust state.
@@ -1746,7 +1797,10 @@ macro_rules! impl_publication_methods {
             /// The media driver's publication unblock timeout (15 s by default) is not
             /// enforced: a claim held across a pause longer than that, such as a stopped thread
             /// or a debugger, can be reclaimed by the driver as padding, and a write after that
-            /// races it. Finish the claim promptly. The `unsafe` fast route is the raw
+            /// races it. A pause is not needed: a claim held longer than that while this thread
+            /// keeps publishing lets the driver pad it and the log wrap, so a later claim can
+            /// cover the same bytes and two live `&mut [u8]` alias. Commit or abort the claim
+            /// promptly, well inside the timeout. The `unsafe` fast route is the raw
             /// [`AeronBufferClaim`] with `try_claim_raw`, whose `data`, `commit`, `abort` and
             /// `frame_header_mut` leave every check to you
             #[inline]
