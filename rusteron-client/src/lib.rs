@@ -4758,6 +4758,81 @@ mod tests {
         teardown_aeron_after_uaf_test(driver, error_handler);
     }
 
+    /// A fake metadata buffer whose records another thread reclaims, as the driver does, while
+    /// this thread copies them. A copy that is returned must be the whole original record,
+    /// never a zeroed or torn key. Each record is reclaimed once and never reused, so the
+    /// check does not depend on the reallocation case the docs call out. The writer follows
+    /// the seqlock order (state, release fence, data) that Aeron's C code does not promise, so
+    /// this pins the reader's half of the protocol, and runs under Miri.
+    #[test]
+    fn counter_record_copies_never_return_a_reclaimed_key() {
+        use std::sync::atomic::{AtomicI32, AtomicU8, Ordering, fence};
+
+        struct Records(*mut aeron_counter_metadata_descriptor_t);
+        // SAFETY: the pointer is only used through atomic operations while both threads run
+        unsafe impl Send for Records {}
+
+        const RECORDS: usize = if cfg!(miri) { 8 } else { 512 };
+        const KEY: u8 = 0xA5;
+        // SAFETY: an all-zero metadata record is valid, and means unused
+        let mut buffer: Vec<aeron_counter_metadata_descriptor_t> =
+            (0..RECORDS).map(|_| unsafe { std::mem::zeroed() }).collect();
+        let base = buffer.as_mut_ptr();
+        for index in 0..RECORDS {
+            // SAFETY: `index` is in bounds, and nothing else runs yet
+            unsafe {
+                let record = base.add(index);
+                (*record).key = [KEY; AeronCountersReader::MAX_KEY_LENGTH];
+                std::ptr::copy_nonoverlapping(b"label".as_ptr(), (&raw mut (*record).label).cast::<u8>(), 5);
+                (*record).label_length = 5;
+                (*record).state = AERON_COUNTER_RECORD_ALLOCATED as i32;
+            }
+        }
+        // SAFETY: as above, the pointer to a record's key
+        let key_of = |index: usize| unsafe { (&raw const (*base.add(index)).key).cast::<u8>() };
+        let writer_base = Records(base);
+        let done = std::sync::atomic::AtomicBool::new(false);
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let writer_base = writer_base;
+                for index in 0..RECORDS {
+                    // SAFETY: in bounds, and every access to the record from here on is atomic
+                    unsafe {
+                        let record = writer_base.0.add(index);
+                        AtomicI32::from_ptr(&raw mut (*record).state)
+                            .store(AERON_COUNTER_RECORD_RECLAIMED, Ordering::Release);
+                        fence(Ordering::Release);
+                        for byte in 0..AeronCountersReader::MAX_KEY_LENGTH {
+                            AtomicU8::from_ptr((&raw mut (*record).key).cast::<u8>().add(byte))
+                                .store(0, Ordering::Relaxed);
+                        }
+                    }
+                    std::thread::yield_now();
+                }
+                done.store(true, Ordering::Release);
+            });
+
+            loop {
+                let finished = done.load(Ordering::Acquire);
+                for index in 0..RECORDS {
+                    // SAFETY: the key of a record in the buffer, which outlives the scope
+                    if let Some(copy) = unsafe { CounterRecordCopy::read(key_of(index)) } {
+                        assert!(copy.key().iter().all(|byte| *byte == KEY), "torn or zeroed key");
+                        assert_eq!(copy.label(), "label");
+                        // once the writer is done every record is reclaimed
+                        assert!(!finished, "a reclaimed record was copied");
+                    }
+                }
+                if finished {
+                    break;
+                }
+            }
+        });
+        // SAFETY: the writer has finished, so the buffer is idle
+        assert!(unsafe { CounterRecordCopy::read(key_of(0)) }.is_none());
+    }
+
     /// A claim with no buffer (zeroed) gives an empty slice and no header, not a null pointer
     #[test]
     fn a_buffer_claim_with_no_buffer_has_no_data_and_no_header() {

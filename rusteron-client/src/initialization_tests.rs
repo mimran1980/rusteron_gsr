@@ -81,33 +81,43 @@ fn debug_handles_completed_async_storage() {
 
 #[test]
 fn counter_callback_checks_native_label_utf8() {
-    fn invoke<F: FnMut(i64, i32, i32, &[u8], &str)>(label: &[u8], mut callback: F) {
-        // SAFETY: all buffers and the callback stay alive until this synchronous
-        // native callback returns. Aeron counter labels are length-delimited bytes.
+    fn invoke<F: FnMut(i64, i32, i32, &[u8], &str)>(state: i32, label: &[u8], mut callback: F) {
+        // SAFETY: an all-zero metadata record is valid, and means unused
+        let mut record = unsafe { std::mem::zeroed::<aeron_counter_metadata_descriptor_t>() };
+        record.state = state;
+        record.label[..label.len()].copy_from_slice(label);
+        record.label_length = label.len() as i32;
+        // SAFETY: the record and the callback stay alive until this synchronous native
+        // callback returns, and the key pointer is the record's `key` field, as Aeron passes it.
         unsafe {
             aeron_counters_reader_foreach_counter_func_t_callback_for_once_closure_catch::<F>(
                 42,
                 7,
                 3,
-                std::ptr::null(),
-                0,
-                label.as_ptr().cast(),
+                record.key.as_ptr(),
+                record.key.len(),
+                record.label.as_ptr().cast(),
                 label.len(),
                 &mut callback as *mut _ as *mut std::ffi::c_void,
             );
         }
         resume_caught_panic();
     }
+    let allocated = AERON_COUNTER_RECORD_ALLOCATED as i32;
     for (bytes, expected) in [(b"counter".as_slice(), "counter"), (&[0xff, 0xfe][..], "")] {
         let mut calls = 0;
-        invoke(bytes, |value, id, type_id, key, label| {
+        invoke(allocated, bytes, |value, id, type_id, key, label| {
             calls += 1;
             assert_eq!((value, id, type_id), (42, 7, 3));
-            assert!(key.is_empty());
+            assert_eq!(key.len(), AeronCountersReader::MAX_KEY_LENGTH);
             assert_eq!(label, expected);
         });
         assert_eq!(calls, 1);
     }
+    // a record that is not allocated is skipped, as if the scan had not met it
+    let mut calls = 0;
+    invoke(AERON_COUNTER_RECORD_RECLAIMED, b"counter", |_, _, _, _, _| calls += 1);
+    assert_eq!(calls, 0);
 }
 
 #[test]

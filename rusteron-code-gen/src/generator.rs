@@ -214,26 +214,33 @@ const CONDUCTOR_THREAD_SAFE_FNS: &[&str] = &[
     "aeron_subscription_try_resolve_channel_endpoint_port",
 ];
 
-/// Callback arguments that point into a record the driver rewrites while the callback runs,
-/// audited by reading Aeron C: `(handler type, pointer argument, most bytes it can hold)`.
-/// `aeron_counters_reader_foreach_counter` passes the live key and label of each counter, and
-/// the driver zeroes a key when it frees the counter and rewrites the label when it reuses
-/// the slot. The trampoline copies each to the stack ([`LiveCopy`]) and validates UTF-8 on
-/// the copy, so the callback never holds a slice over driver memory. Every other byte or text
-/// argument is a view the callback may read in place (a fragment is the hot path and is not
-/// copied), so a new live record is added here after review
-const LIVE_RECORD_ARGS: &[(&str, &str, &str)] = &[
-    (
-        "aeron_counters_reader_foreach_counter_func_t",
-        "key",
-        "AeronCountersReader::MAX_KEY_LENGTH",
-    ),
-    (
-        "aeron_counters_reader_foreach_counter_func_t",
-        "label",
-        "AERON_COUNTER_MAX_LABEL_LENGTH as usize",
-    ),
-];
+/// A callback whose byte and text arguments point into one record the driver rewrites while
+/// the callback runs, audited by reading Aeron C. The trampoline reads the record through
+/// `reader` into an owned copy, validates UTF-8 on the copy only, and skips the call if the
+/// reader returns `None`, so the callback never holds a slice over driver memory. The same
+/// reader serves the hand-written getters, so there is one implementation.
+struct LiveRecordCallback {
+    /// The C handler type
+    handler: &'static str,
+    /// The pointer argument that `reader` takes to find the record
+    locator: &'static str,
+    /// `unsafe fn(*const u8) -> Option<Copy>` (see `CounterRecordCopy::read`)
+    reader: &'static str,
+    /// `(argument, accessor on the copy)`
+    args: &'static [(&'static str, &'static str)],
+}
+
+/// `aeron_counters_reader_foreach_counter` passes the live key and label of each counter: the
+/// driver zeroes a key when it frees the counter and rewrites the label when it reuses the
+/// slot. Every other byte or text argument is a view the callback may read in place (a
+/// fragment is the hot path and is not copied), so a new live record is added here after
+/// review
+const LIVE_RECORD_CALLBACKS: &[LiveRecordCallback] = &[LiveRecordCallback {
+    handler: "aeron_counters_reader_foreach_counter_func_t",
+    locator: "key",
+    reader: "CounterRecordCopy::read",
+    args: &[("key", "key"), ("label", "label")],
+}];
 
 /// Native getters whose output struct holds pointers into the queried handle. The lifetime-bound
 /// `get_*` forms are safe, the raw forms are `unsafe`
@@ -3252,34 +3259,18 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
         })
         .collect();
 
-    // Copies of the live-record arguments (see LIVE_RECORD_ARGS): a statement per copy, and the
-    // expression that stands in for the argument
-    let mut live_copies = Vec::new();
-    let mut live_copy_args = std::collections::HashMap::new();
-    for (handler_type, arg_name, max) in LIVE_RECORD_ARGS {
-        if *handler_type != handler.type_name {
-            continue;
-        }
-        let Some(arg) = handler.args.iter().find(|a| a.name == *arg_name) else {
-            continue;
-        };
-        let (ArgProcessing::StringWithLength(pair) | ArgProcessing::ByteArrayWithLength(pair)) = &arg.processing else {
-            continue;
-        };
-        let (pointer, length) = (pair[0].as_ident(), pair[1].as_ident());
-        let copy = format_ident!("{}_copy", arg_name);
-        let max: TokenStream = max.parse().expect("LIVE_RECORD_ARGS holds a Rust expression");
-        // SAFETY: C passes a pointer to `length` readable bytes, or null; `LiveCopy` caps `length` at `max`
-        live_copies.push(
-            quote! { let #copy = unsafe { LiveCopy::<{ #max }>::new(#pointer as *const u8, #length as usize) }; },
-        );
-        let access = if matches!(arg.processing, ArgProcessing::StringWithLength(_)) {
-            quote! { #copy.text() }
-        } else {
-            quote! { #copy.bytes() }
-        };
-        live_copy_args.insert(arg.name.clone(), access);
-    }
+    // A live-record callback (see LIVE_RECORD_CALLBACKS): the argument expressions read from the
+    // owned copy, and the statement that makes it. The statement is built where `fallback` is known
+    let live_record = LIVE_RECORD_CALLBACKS.iter().find(|r| r.handler == handler.type_name);
+    let record = format_ident!("record");
+    let live_copy_args: std::collections::HashMap<String, TokenStream> = live_record
+        .into_iter()
+        .flat_map(|r| r.args)
+        .map(|(arg, accessor)| {
+            let accessor = format_ident!("{}", accessor);
+            ((*arg).to_string(), quote! { #record.#accessor() })
+        })
+        .collect();
 
     let converted_args: Vec<TokenStream> = handler
         .args
@@ -3506,8 +3497,15 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
             }
         }
     };
-    let handle_call = quote! { #(#live_copies)* closure.#handle_method_name(#(#converted_args),*) };
-    let once_call = quote! { #(#live_copies)* closure(#(#converted_args),*) };
+    // C passes a pointer into the live record, which the reader copies. A record that is no
+    // longer allocated is skipped, as if the scan had not met it
+    let live_prelude = live_record.map_or_else(TokenStream::new, |r| {
+        let reader: TokenStream = r.reader.parse().expect("LIVE_RECORD_CALLBACKS holds a Rust path");
+        let locator = format_ident!("{}", r.locator);
+        quote! { let Some(#record) = (unsafe { #reader(#locator as *const u8) }) else { return #fallback; }; }
+    });
+    let handle_call = quote! { #live_prelude closure.#handle_method_name(#(#converted_args),*) };
+    let once_call = quote! { #live_prelude closure(#(#converted_args),*) };
     let once_bound = quote! { FnMut(#(#fn_mut_args),*) -> #closure_return_type };
     let handle_bound = quote! { #closure_type_name };
     let mut trampolines = vec![trampoline(
@@ -5613,15 +5611,18 @@ mod tests {
                 "{name} is in no bindings file"
             );
         }
-        for (handler, arg, max) in LIVE_RECORD_ARGS {
-            assert!(!max.is_empty(), "{handler} {arg}");
-            assert!(
-                types.iter().any(|bindings| bindings
-                    .handlers
-                    .iter()
-                    .any(|h| h.type_name == *handler && h.args.iter().any(|a| a.name == *arg))),
-                "{handler} has no argument {arg} in any bindings file"
-            );
+        for record in LIVE_RECORD_CALLBACKS {
+            assert!(!record.reader.is_empty(), "{}", record.handler);
+            for arg in std::iter::once(&record.locator).chain(record.args.iter().map(|(arg, _)| arg)) {
+                assert!(
+                    types.iter().any(|bindings| bindings
+                        .handlers
+                        .iter()
+                        .any(|h| h.type_name == record.handler && h.args.iter().any(|a| a.name == *arg))),
+                    "{} has no argument {arg} in any bindings file",
+                    record.handler
+                );
+            }
         }
     }
 

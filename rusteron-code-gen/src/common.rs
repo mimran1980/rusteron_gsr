@@ -522,9 +522,11 @@ impl<T: NativeResource> Lent<'_, T> {
 /// label when the slot is reused. A callback gets the copy, so no slice or `&str` ever
 /// covers memory another process may change, and the text is validated on the copy.
 ///
-/// The bytes are read one volatile byte at a time. That is a racy read, not an atomic one: if
-/// the driver rewrites the record at that moment the copy can be stale or torn, but it is
-/// plain owned memory from then on.
+/// The bytes are read one relaxed atomic byte load at a time, so no `&[u8]` ever covers live
+/// memory. Aeron's own writes are plain stores, outside Rust's memory model, so this is not a
+/// synchronised read: if the driver rewrites the record at that moment the copy can be stale
+/// or torn. A caller that needs to know checks the record's state before and after (see
+/// `CounterRecordCopy`). The copy itself is plain owned memory.
 pub struct LiveCopy<const N: usize> {
     bytes: [u8; N],
     len: usize,
@@ -533,14 +535,15 @@ impl<const N: usize> LiveCopy<N> {
     /// Copy up to `N` bytes from `src`. A null `src` gives an empty copy
     ///
     /// # Safety
-    /// `src` is null or points to at least `len.min(N)` readable bytes
+    /// `src` is null or points to at least `len.min(N)` readable bytes that stay mapped
     #[inline]
     pub unsafe fn new(src: *const u8, len: usize) -> Self {
         let len = if src.is_null() { 0 } else { len.min(N) };
         let mut bytes = [0u8; N];
         for (index, byte) in bytes[..len].iter_mut().enumerate() {
             // SAFETY: the caller guarantees `len.min(N)` readable bytes
-            *byte = unsafe { src.add(index).read_volatile() };
+            *byte = unsafe { std::sync::atomic::AtomicU8::from_ptr(src.add(index).cast_mut()) }
+                .load(std::sync::atomic::Ordering::Relaxed);
         }
         Self { bytes, len }
     }

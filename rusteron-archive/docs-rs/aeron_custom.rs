@@ -1055,6 +1055,77 @@ impl AeronUriStringBuilder {
     }
 }
 
+/// The key and label of one counter, copied out of the driver's metadata record. The one
+/// implementation behind the key and label getters and the counter scan callbacks.
+///
+/// The record's `state` is loaded with `Acquire` before the copy and again after it, and the
+/// copy exists only if both loads say `ALLOCATED`. Aeron sets `RECLAIMED` before it zeroes a
+/// key, and writes a new key and label before it sets `ALLOCATED` again, so a copy that
+/// passes was not taken across a reclaim. That makes a stale or reclaimed counter
+/// detectable, not impossible: a counter freed and reallocated between the two loads (which
+/// Aeron delays by its free-for-reuse timeout) is not seen, and Aeron's own writes are plain
+/// stores outside Rust's memory model, so the copy is never a synchronised read.
+pub(crate) struct CounterRecordCopy {
+    key: LiveCopy<{ AeronCountersReader::MAX_KEY_LENGTH }>,
+    label: LiveCopy<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>,
+}
+
+impl CounterRecordCopy {
+    /// Copy the record whose `key` field starts at `key`, or `None` if it is not allocated.
+    ///
+    /// # Safety
+    /// `key` points to the `key` field of a counter metadata record in a mapping that stays
+    /// open for the call, as Aeron's counter scans pass it and as
+    /// `aeron_counters_reader_metadata_key` returns it
+    pub(crate) unsafe fn read(key: *const u8) -> Option<Self> {
+        use std::sync::atomic::{AtomicI32, Ordering::Acquire};
+        if key.is_null() {
+            return None;
+        }
+        let offset = std::mem::offset_of!(aeron_counter_metadata_descriptor_t, key);
+        // SAFETY: the caller's pointer lies `offset` bytes into a record inside the mapping
+        let record = unsafe { key.sub(offset) }.cast::<aeron_counter_metadata_descriptor_t>().cast_mut();
+        // SAFETY: both fields are aligned `i32`s of that record, which Aeron accesses with
+        // acquire and release operations
+        let (state, label_length) = unsafe {
+            (
+                AtomicI32::from_ptr(&raw mut (*record).state),
+                AtomicI32::from_ptr(&raw mut (*record).label_length),
+            )
+        };
+        let allocated = AERON_COUNTER_RECORD_ALLOCATED as i32;
+        if state.load(Acquire) != allocated {
+            return None;
+        }
+        let label_length = label_length.load(Acquire).clamp(0, AERON_COUNTER_MAX_LABEL_LENGTH as i32) as usize;
+        // SAFETY: the key and label fields are inside the record, and the lengths are capped
+        let copy = unsafe {
+            Self {
+                key: LiveCopy::new(key, AeronCountersReader::MAX_KEY_LENGTH),
+                label: LiveCopy::new((&raw const (*record).label).cast(), label_length),
+            }
+        };
+        // The fence keeps the byte loads above from being reordered past the second state load
+        std::sync::atomic::fence(Acquire);
+        (state.load(Acquire) == allocated).then_some(copy)
+    }
+
+    /// All [`AeronCountersReader::MAX_KEY_LENGTH`] key bytes, zero padded
+    pub(crate) fn key(&self) -> &[u8] {
+        self.key.bytes()
+    }
+
+    /// The label bytes
+    pub(crate) fn label_bytes(&self) -> &[u8] {
+        self.label.bytes()
+    }
+
+    /// The label as text, or `""` if it is not valid UTF-8, checked on the copy
+    pub(crate) fn label(&self) -> &str {
+        self.label.text()
+    }
+}
+
 impl AeronCountersReader {
     /// A counter key has 112 bytes, as in Java's `CountersReader.MAX_KEY_LENGTH`.
     pub const MAX_KEY_LENGTH: usize = unsafe { std::mem::zeroed::<aeron_counter_metadata_descriptor_t>() }
@@ -1113,7 +1184,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
             id: i32,
             type_id: i32,
             key: *const u8,
-            key_length: usize,
+            _key_length: usize,
             _label: *const std::os::raw::c_char,
             _label_length: usize,
             clientd: *mut std::os::raw::c_void,
@@ -1122,10 +1193,13 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
             let search = unsafe { &mut *clientd.cast::<Search<F>>() };
             if search.found.is_none() && search.type_id == type_id {
                 catch_panic((), || {
-                    // SAFETY: C passes a pointer to `key_length` readable bytes, or null. The driver
-                    // zeroes a key when it frees the counter, so the predicate gets a copy.
-                    let key = unsafe { LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key, key_length) };
-                    if (search.predicate)(key.bytes()) {
+                    // SAFETY: C passes the record's `key` field. The driver zeroes a key when it
+                    // frees the counter, so the predicate gets a copy, and a counter that is no
+                    // longer allocated is skipped.
+                    let Some(record) = (unsafe { CounterRecordCopy::read(key) }) else {
+                        return;
+                    };
+                    if (search.predicate)(record.key()) {
                         search.found = Some(id);
                     }
                 });
@@ -1230,38 +1304,35 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     }
 
     #[inline]
-    #[doc = "Get the label for a counter."]
+    #[doc = "Get the label for a counter, cut to `dst`'s capacity at a character boundary."]
+    #[doc = ""]
+    #[doc = "An error if the counter is not allocated. See [`Self::get_counter_key`] for what is and is not guaranteed."]
     pub fn get_counter_label_into(&self, counter_id: i32, dst: &mut String) -> Result<(), AeronCError> {
         let capacity = dst.capacity();
-        // SAFETY: nothing reads the String until it is cut to a validated UTF-8 prefix.
-        let vec = unsafe { dst.as_mut_vec() };
-        vec.clear();
-        vec.resize(capacity, 0);
-        match self.counter_label(counter_id, &mut vec[..]) {
-            Ok(written) => {
-                // Labels are raw bytes, so a short buffer can split a multibyte char.
-                let written = (written as usize).min(capacity);
-                let valid = std::str::from_utf8(&vec[..written]).map_or_else(|e| e.valid_up_to(), str::len);
-                vec.truncate(valid);
-                Ok(())
-            }
-            Err(e) => {
-                vec.clear();
-                Err(e)
-            }
-        }
+        dst.clear();
+        let record = self.counter_record(counter_id)?;
+        let bytes = record.label_bytes();
+        let bytes = &bytes[..bytes.len().min(capacity)];
+        // Labels are raw bytes, so a short buffer can split a multibyte char.
+        let valid = std::str::from_utf8(bytes).map_or_else(|e| e.valid_up_to(), str::len);
+        dst.push_str(std::str::from_utf8(&bytes[..valid]).unwrap_or(""));
+        Ok(())
     }
 
     /// Get all [`AeronCountersReader::MAX_KEY_LENGTH`] bytes of a counter's key, zero padded.
+    /// The safe, copying default; [`Self::counter_key_bytes`] is the unsafe zero-copy form.
     ///
-    /// This also succeeds for a freed counter. To check a counter is live, also check
-    /// [`Self::counter_state`] and [`Self::counter_type_id`].
+    /// An error if the counter is not allocated. To keep a reclaimed counter from being read,
+    /// the record's state is loaded with `Acquire` before the copy and again after it, and the
+    /// counter counts as gone unless both loads say allocated. The bytes are copied with
+    /// relaxed atomic loads, so nothing forms a slice over live memory, and are validated, if
+    /// at all, only on the copy.
     ///
-    /// The copy is a racy read, not an atomic one. The driver may rewrite the key while it frees the counter and
-    /// reuses its slot, so a key read for a counter that is being freed can be stale or torn,
-    /// a mix of the old and new keys. A key read while the counter stays allocated is exact.
-    /// Checking [`Self::counter_state`] before and after the copy narrows the window, but
-    /// cannot rule out a free and reuse in between
+    /// What is not guaranteed: Aeron's own writes to a record are plain stores, outside
+    /// Rust's memory model, so the copy is not a synchronised read. A stale or reclaimed
+    /// counter is detectable, not impossible: a counter freed and reallocated between the
+    /// two state loads, which Aeron holds off by its free-for-reuse timeout, would pass with
+    /// a mixed key
     #[inline]
     pub fn get_counter_key(&self, counter_id: i32) -> Result<Vec<u8>, AeronCError> {
         let mut dst = Vec::with_capacity(AeronCountersReader::MAX_KEY_LENGTH);
@@ -1269,24 +1340,25 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
         Ok(dst)
     }
 
-    /// Replace `dst` with the counter's key. See [`Self::get_counter_key`] for what a copy of
-    /// a key that is being freed can hold.
+    /// Replace `dst` with the counter's key. See [`Self::get_counter_key`] for what is and is
+    /// not guaranteed.
     #[inline]
     pub fn get_counter_key_into(&self, counter_id: i32, dst: &mut Vec<u8>) -> Result<(), AeronCError> {
         dst.clear();
-        dst.extend_from_slice(&self.copy_counter_key(counter_id)?);
+        let record = self.counter_record(counter_id)?;
+        dst.extend_from_slice(record.key());
         Ok(())
     }
 
     /// Get the bytes up to the first zero, or all of them if there is none.
     /// Use this for keys set from a string. Binary keys need [`Self::get_counter_key`].
     ///
-    /// The key is copied out first and only the copy is checked as UTF-8, so a key the driver
-    /// is rewriting gives an error or a stale or torn string, never a read of changing bytes
-    /// by the checker. See [`Self::get_counter_key`].
+    /// The key is copied out first and only the copy is checked as UTF-8. See
+    /// [`Self::get_counter_key`] for what is and is not guaranteed.
     pub fn get_counter_key_str(&self, counter_id: i32) -> Result<String, AeronCError> {
-        let key = self.copy_counter_key(counter_id)?;
-        let text = std::ffi::CStr::from_bytes_until_nul(&key).map_or(&key[..], std::ffi::CStr::to_bytes);
+        let record = self.counter_record(counter_id)?;
+        let key = record.key();
+        let text = std::ffi::CStr::from_bytes_until_nul(key).map_or(key, std::ffi::CStr::to_bytes);
         std::str::from_utf8(text)
             .map(str::to_owned)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))
@@ -1299,8 +1371,9 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     /// driver can reuse the slot and rewrite these bytes while you read them, which is a data
     /// race: undefined behaviour. Only use the slice while the counter stays allocated, which
     /// the caller must guarantee, for example because it owns the counter. Otherwise use
-    /// [`Self::get_counter_key`]: it copies with volatile reads, a racy read whose result can
-    /// be stale or torn (not fully defined), but is plain owned memory from then on
+    /// [`Self::get_counter_key`], the safe default: it copies with relaxed atomic loads and
+    /// checks the record's allocated state before and after, so a reclaimed counter is an
+    /// error, though a racy read is never fully defined (see its docs)
     pub unsafe fn counter_key_bytes(&self, counter_id: i32) -> Result<&[u8], AeronCError> {
         let key_ptr = self.counter_key_ptr(counter_id)?;
         // SAFETY: the pointer addresses the key's `MAX_KEY_LENGTH` bytes in the mapped metadata
@@ -1318,16 +1391,13 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
         Ok(key_ptr)
     }
 
-    /// Copy the key out of driver memory one volatile byte read at a time, before anything
-    /// looks at the bytes, so no slice or checker ever reads memory the driver may rewrite
-    fn copy_counter_key(&self, counter_id: i32) -> Result<[u8; AeronCountersReader::MAX_KEY_LENGTH], AeronCError> {
+    /// The counter's key and label copied by [`CounterRecordCopy`], or an error if the counter
+    /// is not allocated
+    fn counter_record(&self, counter_id: i32) -> Result<CounterRecordCopy, AeronCError> {
         let key_ptr = self.counter_key_ptr(counter_id)?;
-        let mut copy = [0u8; AeronCountersReader::MAX_KEY_LENGTH];
-        for (index, byte) in copy.iter_mut().enumerate() {
-            // SAFETY: the key has `MAX_KEY_LENGTH` bytes in the mapping that the reader keeps alive
-            *byte = unsafe { key_ptr.add(index).read_volatile() };
-        }
-        Ok(copy)
+        // SAFETY: C returned this pointer into the metadata buffer, which the reader keeps mapped
+        unsafe { CounterRecordCopy::read(key_ptr) }
+            .ok_or_else(|| AeronCError::with_message(-1, "the counter is not allocated"))
     }
 
     /// The current value of a counter. An error if `counter_id` is not a counter id, for

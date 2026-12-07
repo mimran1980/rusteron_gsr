@@ -935,9 +935,11 @@ impl<T: NativeResource> Lent<'_, T> {
 #[doc = " label when the slot is reused. A callback gets the copy, so no slice or `&str` ever"]
 #[doc = " covers memory another process may change, and the text is validated on the copy."]
 #[doc = ""]
-#[doc = " The bytes are read one volatile byte at a time. That is a racy read, not an atomic one: if"]
-#[doc = " the driver rewrites the record at that moment the copy can be stale or torn, but it is"]
-#[doc = " plain owned memory from then on."]
+#[doc = " The bytes are read one relaxed atomic byte load at a time, so no `&[u8]` ever covers live"]
+#[doc = " memory. Aeron's own writes are plain stores, outside Rust's memory model, so this is not a"]
+#[doc = " synchronised read: if the driver rewrites the record at that moment the copy can be stale"]
+#[doc = " or torn. A caller that needs to know checks the record's state before and after (see"]
+#[doc = " `CounterRecordCopy`). The copy itself is plain owned memory."]
 pub struct LiveCopy<const N: usize> {
     bytes: [u8; N],
     len: usize,
@@ -946,13 +948,14 @@ impl<const N: usize> LiveCopy<N> {
     #[doc = " Copy up to `N` bytes from `src`. A null `src` gives an empty copy"]
     #[doc = ""]
     #[doc = " # Safety"]
-    #[doc = " `src` is null or points to at least `len.min(N)` readable bytes"]
+    #[doc = " `src` is null or points to at least `len.min(N)` readable bytes that stay mapped"]
     #[inline]
     pub unsafe fn new(src: *const u8, len: usize) -> Self {
         let len = if src.is_null() { 0 } else { len.min(N) };
         let mut bytes = [0u8; N];
         for (index, byte) in bytes[..len].iter_mut().enumerate() {
-            *byte = unsafe { src.add(index).read_volatile() };
+            *byte = unsafe { std::sync::atomic::AtomicU8::from_ptr(src.add(index).cast_mut()) }
+                .load(std::sync::atomic::Ordering::Relaxed);
         }
         Self { bytes, len }
     }
@@ -33736,18 +33739,15 @@ unsafe extern "C" fn aeron_counters_reader_foreach_counter_func_t_callback<
             }
             let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
             let closure: &mut F = &mut *state;
-            let key_copy = unsafe {
-                LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key as *const u8, key_length as usize)
-            };
-            let label_copy = unsafe {
-                LiveCopy::<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>::new(label as *const u8, label_length as usize)
+            let Some(record) = (unsafe { CounterRecordCopy::read(key as *const u8) }) else {
+                return ();
             };
             closure.handle_aeron_counters_reader_foreach_counter_func(
                 value.into(),
                 id.into(),
                 type_id.into(),
-                key_copy.bytes(),
-                label_copy.text(),
+                record.key(),
+                record.label(),
             )
         },
     )
@@ -33807,17 +33807,15 @@ unsafe extern "C" fn aeron_counters_reader_foreach_counter_func_t_callback_catch
         }
         let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
         let closure: &mut F = &mut *state;
-        let key_copy =
-            unsafe { LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key as *const u8, key_length as usize) };
-        let label_copy = unsafe {
-            LiveCopy::<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>::new(label as *const u8, label_length as usize)
+        let Some(record) = (unsafe { CounterRecordCopy::read(key as *const u8) }) else {
+            return ();
         };
         closure.handle_aeron_counters_reader_foreach_counter_func(
             value.into(),
             id.into(),
             type_id.into(),
-            key_copy.bytes(),
-            label_copy.text(),
+            record.key(),
+            record.label(),
         )
     })
 }
@@ -33874,18 +33872,10 @@ unsafe extern "C" fn aeron_counters_reader_foreach_counter_func_t_callback_for_o
             panic!("closure should not be null")
         }
         let closure: &mut F = unsafe { &mut *(clientd as *mut F) };
-        let key_copy =
-            unsafe { LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key as *const u8, key_length as usize) };
-        let label_copy = unsafe {
-            LiveCopy::<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>::new(label as *const u8, label_length as usize)
+        let Some(record) = (unsafe { CounterRecordCopy::read(key as *const u8) }) else {
+            return ();
         };
-        closure(
-            value.into(),
-            id.into(),
-            type_id.into(),
-            key_copy.bytes(),
-            label_copy.text(),
-        )
+        closure(value.into(), id.into(), type_id.into(), record.key(), record.label())
     })
 }
 #[doc = "Function called when filling in the reserved value field of a message."]
