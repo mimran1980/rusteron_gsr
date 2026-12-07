@@ -15,7 +15,7 @@ Early history predating the available release tags is grouped separately.
 - Breaking: `AeronImage::release` and every wrapped native `_release` need `unsafe`.
 - Breaking: `AeronCountersReader::addr_atomic` returns the load-only `&AeronCounterLoad`, and `counter_key_bytes` is private: use `get_counter_key`.
 - Breaking: `AeronDriver::conductor`, `sender`, `receiver`, `native_resource_agent` and `runners`, and the `AeronDriverContext` getters for queues, trackers, port managers, the loss report and pointers into the live driver (counters manager, error log, proxies, clocks, `next_receiver_id`) need `unsafe`. Neither type converts into its C struct by value, and `Debug` no longer prints them.
-- `image_at_index`, `image_by_session_id`, `AeronArchiveReplayMerge::new` and `AeronClaim` document the dangers the types cannot check.
+- Breaking: `AeronSubscription::image_at_index`, `image_by_session_id` and `AeronArchiveReplayMerge::new` need `unsafe`: the handle shares the `Send` subscription's position, and no borrow stops another thread polling the subscription meanwhile.
 
 ## 0.3.5
 

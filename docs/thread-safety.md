@@ -20,17 +20,17 @@ local until reviewed.
   on one thread.
 - `AeronSubscription` is `Send` but not `Sync`. Create it on one thread and move it to
   the thread that polls it. Exclusive publications and images stay local.
-- A retained image from `image_at_index` or `image_by_session_id` keeps the
-  subscription's native object alive. The image is not `Send`, but nothing stops the
-  subscription moving to another thread. Never poll the image, or read its position,
-  while another thread polls the subscription: Aeron C reads and writes the image
-  position without synchronisation, so that is a data race, which in practice delivers
-  fragments twice or skips them. Polling an image inside a poll of its own subscription
-  also delivers fragments twice.
-- While an `AeronArchiveReplayMerge` lives, poll its subscription only through the
-  merge, on the merge's thread. Polling the subscription on another thread meanwhile is
-  a use-after-free: the merge moves the image list on, and the conductor frees an image
-  the other thread is still reading. The compiler does not catch this.
+- `image_at_index` and `image_by_session_id` are `unsafe`. The retained image keeps the
+  subscription's native object alive and is not `Send`, but the subscription is `Send`
+  and nothing ties the two together. The caller must never poll the image, or read its
+  position, while another thread polls the subscription or uses another handle to the
+  same image: Aeron C reads and writes the image position without synchronisation, so
+  that is a data race, which in practice delivers fragments twice or skips them. Polling
+  an image inside a poll of its own subscription also delivers fragments twice.
+- `AeronArchiveReplayMerge::new` is `unsafe` for the same reason. While the merge lives,
+  poll its subscription only through the merge, on the merge's thread. Polling the
+  subscription on another thread meanwhile is a use-after-free: the merge moves the
+  image list on, and the conductor frees an image the other thread is still reading.
 - Image callbacks run on the client conductor thread while your thread polls. The
   `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` they receive offer only what
   is safe there: constants, `is_closed`, end-of-stream and status reads. Polls,

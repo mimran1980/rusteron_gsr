@@ -434,25 +434,40 @@ fn client_idle_strategy_requires_unsafe() {}
 /// ```
 fn agent_invoker_compiles_inside_unsafe() {}
 
-/// A retained image is an owned handle that is not `Send`, so it stays on its thread.
+/// A retained image shares its position with the `Send` subscription, and no borrow ties the
+/// two together, so retaining one is `unsafe`.
 ///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscription) { subscription.image_at_index(0); }
+/// ```
+fn retaining_an_image_by_index_requires_unsafe() {}
+
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(subscription: &AeronSubscription) { subscription.image_by_session_id(1); }
+/// ```
+fn retaining_an_image_by_session_requires_unsafe() {}
+
 /// ```no_run
 /// # use rusteron_client::*;
 /// fn check(subscription: &AeronSubscription) -> Result<(), AeronCError> {
-///     if let Some(image) = subscription.image_at_index(0).or_else(|| subscription.image_by_session_id(1)) {
+///     // SAFETY: this thread alone polls the subscription and its images
+///     let image = unsafe { subscription.image_at_index(0).or_else(|| subscription.image_by_session_id(1)) };
+///     if let Some(image) = image {
 ///         image.poll_fn(|_, _| {}, 1)?;
 ///         let _ = (image.position(), image.session_id());
-///         subscription.poll_fn(|_, _| {}, 1)?;
 ///     }
 ///     Ok(())
 /// }
 /// ```
-fn retained_image_is_safe_while_it_borrows_the_subscription() {}
+fn retained_image_compiles_inside_unsafe() {}
 
 /// ```compile_fail,E0277
 /// # use rusteron_client::*;
 /// fn check(subscription: &AeronSubscription) {
-///     let image = subscription.image_at_index(0);
+///     // SAFETY: the image is dropped on the thread that it is sent to, and nothing else uses it
+///     let image = unsafe { subscription.image_at_index(0) };
 ///     std::thread::scope(|scope| {
 ///         scope.spawn(move || drop(image));
 ///     });

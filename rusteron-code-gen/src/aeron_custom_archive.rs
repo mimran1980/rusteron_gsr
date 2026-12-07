@@ -475,12 +475,14 @@ impl AeronArchiveReplayMerge {
     ///
     /// Do not poll the subscription from inside a merge poll: that delivers fragments twice
     ///
-    /// Danger, not checked: a use-after-free. While the merge lives, poll the subscription
-    /// only through the merge, on the merge's thread. The subscription can still move to
-    /// another thread, but polling it there while the merge is polled here lets the merge's
-    /// catch-up move the image list on, and the client conductor then frees an image, and
-    /// unmaps its log buffer, while the other thread still reads it
-    pub fn new(
+    /// # Safety
+    /// The `Send` subscription can move to another thread while the merge lives, and no
+    /// borrow ties the two together. Until the merge drops, poll the subscription only
+    /// through the merge, and never on another thread while the merge is polled: the merge's
+    /// catch-up moves the image list on, and the client conductor then frees an image, and
+    /// unmaps its log buffer, while the other thread still reads it (a use-after-free). The
+    /// merge keeps the native subscription and archive open, so it cannot outlive them
+    pub unsafe fn new(
         subscription: &AeronSubscription,
         archive: AeronArchive,
         replay_channel: &std::ffi::CStr,

@@ -83,7 +83,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let arrived = std::mem::take(&mut *new_clients.lock().unwrap());
                 for (session_id, correlation_id) in arrived {
                     // `None` when the client has already gone away
-                    let Some(image) = server_subscription.image_by_session_id(session_id) else {
+                    // SAFETY: this thread alone uses the subscription and polls only its images
+                    let Some(image) = (unsafe { server_subscription.image_by_session_id(session_id) }) else {
                         continue;
                     };
                     let channel = AeronUriStringBuilder::udp_control(&response_control, ControlMode::Response)?

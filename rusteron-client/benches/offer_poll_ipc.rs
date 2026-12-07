@@ -88,8 +88,9 @@ fn offer_poll(c: &mut Criterion) {
         .unwrap();
     let deadline = Instant::now() + timeout;
     let image = loop {
+        // SAFETY: this thread alone polls the subscription and the image, one after the other
         if publication.is_connected()
-            && let Some(image) = subscription.image_at_index(0)
+            && let Some(image) = unsafe { subscription.image_at_index(0) }
         {
             break image;
         }

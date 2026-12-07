@@ -65,7 +65,8 @@ fn client(dir: &str) -> Result<Aeron, AeronCError> {
 fn image(subscription: &AeronSubscription, running: &AtomicBool) -> Result<AeronImage, Box<dyn Error>> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if let Some(image) = subscription.image_at_index(0) {
+        // SAFETY: the caller polls only the image, on one thread
+        if let Some(image) = unsafe { subscription.image_at_index(0) } {
             return Ok(image);
         }
         if !running.load(Ordering::Acquire) || Instant::now() >= deadline {

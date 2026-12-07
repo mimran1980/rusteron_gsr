@@ -503,7 +503,8 @@ mod assembler_tests {
     }
 
     fn image(subscription: &AeronSubscription) -> Result<AeronImage, AeronCError> {
-        subscription.image_at_index(0).ok_or_else(|| AeronCError::from_code(-1))
+        // SAFETY: the test polls the subscription and the image on this thread only
+        unsafe { subscription.image_at_index(0) }.ok_or_else(|| AeronCError::from_code(-1))
     }
 
     fn push(received: &Received) -> impl FnMut(&[u8], &AeronHeader) + use<> {
@@ -3910,7 +3911,8 @@ mod tests {
             assert!(Instant::now() < deadline, "request channel did not connect");
             sleep(Duration::from_millis(1));
         }
-        let image = requests.image_at_index(0).ok_or("request image is missing")?;
+        // SAFETY: this thread only reads the image's constants and never polls it
+        let image = unsafe { requests.image_at_index(0) }.ok_or("request image is missing")?;
         let response_publication_channel = ChannelUri::set_param(
             response_channel.to_str()?,
             "response-correlation-id",
@@ -5727,17 +5729,19 @@ mod tests {
 
         // normal order: image handle dropped while the subscription is alive
         {
-            let image = subscription.image_at_index(0).expect("image at 0");
+            // SAFETY: this thread alone uses the subscription and its images
+            let image = unsafe { subscription.image_at_index(0) }.expect("image at 0");
             let session_id = image.get_constants().unwrap().session_id();
-            assert!(subscription.image_by_session_id(session_id).is_some());
-            assert!(subscription.image_by_session_id(session_id ^ 0x5555_5555).is_none());
+            assert!(unsafe { subscription.image_by_session_id(session_id) }.is_some());
+            assert!(unsafe { subscription.image_by_session_id(session_id ^ 0x5555_5555) }.is_none());
             drop(image); // releases the image
         }
         // still healthy afterwards: roundtrip works
         assert!(subscription.poll_fn(|_, _| {}, 4).is_ok());
 
         // adversarial order: subscription closed while a retained image handle lives
-        let image = subscription.image_at_index(0).expect("image at 0");
+        // SAFETY: this thread alone uses the subscription and its images
+        let image = unsafe { subscription.image_at_index(0) }.expect("image at 0");
         drop(subscription);
         drop(image); // must be a safe no-op, not a UAF release
 
@@ -5779,8 +5783,9 @@ mod tests {
         while subscription.image_count().unwrap_or(0) == 0 && Instant::now() < deadline {
             sleep(Duration::from_millis(10));
         }
-        let first = subscription.image_at_index(0).expect("image at 0");
-        let second = subscription.image_at_index(0).expect("image at 0");
+        // SAFETY: this thread alone uses the subscription and its images
+        let first = unsafe { subscription.image_at_index(0) }.expect("image at 0");
+        let second = unsafe { subscription.image_at_index(0) }.expect("image at 0");
         // SAFETY: `second` keeps the image retained for every read.
         let refcnt = || unsafe { aeron_image_refcnt_acquire(second.get_inner()) };
         assert_eq!(refcnt(), 3, "the subscription and both handles hold the image");
@@ -5907,7 +5912,8 @@ mod tests {
         while subscription.image_count().unwrap_or(0) == 0 && Instant::now() < deadline {
             sleep(Duration::from_millis(10));
         }
-        let image = subscription.image_at_index(0).expect("image at 0");
+        // SAFETY: this thread alone uses the subscription and its images
+        let image = unsafe { subscription.image_at_index(0) }.expect("image at 0");
 
         subscription.close().unwrap();
         assert!(!image.is_closed(), "the retained image keeps its subscription open");
