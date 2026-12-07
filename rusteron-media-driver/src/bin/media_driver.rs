@@ -38,8 +38,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Poll for work until Ctrl+C is pressed
     while running.load(Ordering::Acquire) {
-        let work = aeron_driver.main_do_work().map_err(AeronCError::capture_errmsg)?;
-        aeron_driver.main_idle_strategy(work);
+        // SAFETY: this thread called `start(true)` and is the only one using the driver
+        let work = unsafe { aeron_driver.main_do_work() }.map_err(AeronCError::capture_errmsg)?;
+        // SAFETY: as above
+        unsafe { aeron_driver.main_idle_strategy(work) };
     }
     info!("Received signal to stop the media driver.");
     info!("Aeron media driver stopped successfully.");

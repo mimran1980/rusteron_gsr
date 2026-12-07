@@ -134,9 +134,18 @@ const IGNORED_NATIVE_POINTERS: &[&str] = &[
 
 /// Calls with a threading contract `Aeron: Send + Sync` cannot check. In agent-invoker mode
 /// Aeron C runs conductor work inline on every thread that adds, closes or drives the client
-/// (`invoker_mode` in `aeron_client_conductor.c`). A name list, because no structural rule
-/// can find them: the invoker setter has the signature of every other bool setter
-const CONDUCTOR_THREAD_FNS: &[&str] = &["aeron_context_set_use_conductor_agent_invoker"];
+/// (`invoker_mode` in `aeron_client_conductor.c`), and the idle strategy writes state that the
+/// background conductor thread also uses, with no invoker check (`aeron_client.c`, unlike
+/// `aeron_main_do_work`). The media driver's main loop calls check neither how the driver was
+/// started nor which thread runs its conductor (`aeronmd.c`). A name list, because no
+/// structural rule can find them: the invoker setter has the signature of every other bool
+/// setter, and nothing in the loop calls' signatures shows their threading contract
+const CONDUCTOR_THREAD_FNS: &[&str] = &[
+    "aeron_context_set_use_conductor_agent_invoker",
+    "aeron_main_idle_strategy",
+    "aeron_driver_main_do_work",
+    "aeron_driver_main_idle_strategy",
+];
 
 /// Scalar fields of a live object (see [`CWrapper::runs_native_threads`]) that its threads
 /// write while it runs, found by reading Aeron C: the conductor assigns `next_receiver_id++`
@@ -283,7 +292,7 @@ impl MethodUnsafety {
             ),
             (
                 self.conductor_thread,
-                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time.",
+                "Aeron C does not synchronise this with the client conductor, and `Aeron: Sync` cannot check it. In agent-invoker mode, every call that reaches the conductor runs conductor work on the calling thread: `main_do_work`, `main_idle_strategy`, adding, closing or dropping the client, publications, subscriptions and counters, polling or dropping an unfinished async add, adding or removing destinations, `next_available_session_id` and handler changes, including those made inside blocking helpers and Archive calls. Make them from one thread at a time. Call `main_idle_strategy` only in agent-invoker mode, from that thread: otherwise the background conductor thread owns the idle strategy state. The media driver's `main_do_work` and `main_idle_strategy` need `start(true)` to have succeeded on the owning handle, and the thread that runs the main loop to make every call: after `start(false)` they race the driver's conductor thread.",
             ),
         ];
         reasons
@@ -1443,12 +1452,7 @@ impl CWrapper {
                     quote! { if err_code != 0 { if let Some(owner) = self.inner.as_owned() { owner.mark_resource_released(); } } }
                 } else { quote! {} };
                 let mark_started = if starts_native_object {
-                    // the driver's main loop calls check this, because Aeron C records it nowhere
-                    let mark_manual = method.arguments.iter().find(|arg| arg.name == "manual_main_loop").map(|arg| {
-                        let manual = format_ident!("{}", arg.name);
-                        quote! { __owner.manual_main_loop.store(#manual, std::sync::atomic::Ordering::Release); }
-                    });
-                    quote! { if result >= 0 { #mark_manual __owner.started.store(true, std::sync::atomic::Ordering::Release); } }
+                    quote! { if result >= 0 { __owner.started.store(true, std::sync::atomic::Ordering::Release); } }
                 } else { quote! {} };
                 Self::add_mut_string_methods_if_applicable(method, &fn_name, uses_self, &method_docs, &mut additional_methods);
 
@@ -5517,16 +5521,45 @@ mod tests {
             false,
         );
         let client = api_methods(&bindings, "aeron_t");
-        // hand-written in `aeron_custom.rs`, safe because it does nothing outside agent-invoker mode
-        assert!(!client.contains_key("main_idle_strategy"));
+        // C refuses `main_do_work` outside agent-invoker mode, but runs the idle strategy anyway
+        assert_safe(&client, "main_idle_strategy", false);
         assert_safe(&client, "main_do_work", true);
+    }
+
+    /// The constants forwarders replace a hand-written `stream_id` and `registration_id`, so a
+    /// hand-written method of that name would silently suppress them again
+    #[test]
+    fn subscription_forwards_its_primitive_constants() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/client.rs");
+        let bindings = crate::parse_bindings(&path);
+        let subscription = api_methods(&bindings, "aeron_subscription_t");
+        for name in ["stream_id", "registration_id"] {
+            assert_safe(&subscription, name, true);
+        }
+    }
+
+    /// C checks neither how the driver was started nor which thread runs its conductor
+    #[test]
+    fn driver_main_loop_calls_require_unsafe() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
+        let bindings = crate::parse_bindings(&path);
+        let driver = api_methods(&bindings, "aeron_driver_t");
+        for name in ["main_do_work", "main_idle_strategy"] {
+            assert_safe(&driver, name, false);
+        }
+        assert!(
+            driver["main_do_work"]
+                .to_token_stream()
+                .to_string()
+                .contains("# Safety")
+        );
     }
 
     /// The invoker setter has the shape of any bool setter, so only its name can mark it.
     /// A renamed or removed entry would leave the call safe without failing anything else
     #[test]
     fn conductor_thread_lists_name_real_functions() {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/client.rs");
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings/media-driver.rs");
         let bindings = crate::parse_bindings(&path);
         let functions: BTreeSet<_> = bindings
             .wrappers

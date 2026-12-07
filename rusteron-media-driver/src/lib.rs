@@ -199,8 +199,10 @@ impl AeronDriver {
 
             // Poll for work until Ctrl+C is pressed
             while !stop.load(Ordering::Acquire) {
-                let work = aeron_driver.main_do_work().map_err(AeronCError::capture_errmsg)?;
-                aeron_driver.main_idle_strategy(work);
+                // SAFETY: this thread called `start(true)` and holds the only handle
+                let work = unsafe { aeron_driver.main_do_work() }.map_err(AeronCError::capture_errmsg)?;
+                // SAFETY: as above
+                unsafe { aeron_driver.main_idle_strategy(work) };
             }
 
             info!("stopping media driver");
@@ -405,53 +407,6 @@ mod tests {
         driver.start(true)?;
         assert!(driver.start(false).is_err(), "start(false) after start(true) must fail");
         assert!(driver.start(true).is_err(), "a repeated start(true) must fail");
-        Ok(())
-    }
-
-    fn unstarted_driver(name: &str) -> Result<(AeronDriverContext, AeronDriver), AeronCError> {
-        let context = AeronDriverContext::new()?;
-        let dir = std::env::temp_dir().join(format!("rusteron-{name}-{}", Aeron::nano_clock()));
-        context.set_dir(&dir.to_string_lossy().into_c_string())?;
-        context.set_dir_delete_on_start(true)?;
-        context.set_dir_delete_on_shutdown(true)?;
-        let driver = AeronDriver::new(&context)?;
-        Ok((context, driver))
-    }
-
-    /// Aeron C runs the conductor duty cycle whatever the start mode, so after `start(false)`
-    /// a manual call would race the conductor thread
-    #[test]
-    fn main_do_work_needs_a_manual_start() -> Result<(), AeronCError> {
-        let (_context, driver) = unstarted_driver("main-do-work")?;
-        assert!(driver.main_do_work().is_err(), "before start");
-        driver.start(false)?;
-        assert!(driver.main_do_work().is_err(), "after start(false)");
-        Ok(())
-    }
-
-    /// The conductor's default backoff idle strategy parks for up to 1 ms per call once it has
-    /// spun and yielded, so running it 1000 times takes about a second
-    #[test]
-    fn main_idle_strategy_needs_a_manual_start() -> Result<(), AeronCError> {
-        let (_context, driver) = unstarted_driver("main-idle")?;
-        let idle = || {
-            let started = std::time::Instant::now();
-            for _ in 0..1000 {
-                driver.main_idle_strategy(0);
-            }
-            started.elapsed()
-        };
-        let elapsed = idle();
-        assert!(
-            elapsed < std::time::Duration::from_millis(200),
-            "before start: {elapsed:?}"
-        );
-        driver.start(false)?;
-        let elapsed = idle();
-        assert!(
-            elapsed < std::time::Duration::from_millis(200),
-            "after start(false): {elapsed:?}"
-        );
         Ok(())
     }
 

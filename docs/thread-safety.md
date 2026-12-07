@@ -43,9 +43,8 @@ local until reviewed.
   clones of a context cannot change it afterwards. If client initialisation fails,
   the context can be changed and used again.
 - `AeronDriver` has one owner and is not `Send`, `Sync` or `Clone`. After `start(true)`,
-  the owning thread calls `main_do_work` and `main_idle_strategy`. Aeron C does not check
-  how the driver was started, so Rust does: otherwise `main_do_work` returns an error and
-  `main_idle_strategy` does nothing. Strategy callbacks split
+  the owning thread calls `main_do_work` and `main_idle_strategy`, which are `unsafe`
+  because Aeron C does not check how the driver was started. Strategy callbacks split
   mutable agent state from concurrent `Shared` reads. See [driver extensions](driver-extensions.md).
 - The client background conductor needs no manual calls. In agent-invoker mode, follow
   the [client agent-invoker rules](#client-agent-invoker).
@@ -73,10 +72,10 @@ Do all of these on one thread, or behind your own lock:
 
 `Aeron` is still `Send + Sync` in this mode, so the compiler cannot catch a
 violation. `set_use_conductor_agent_invoker` is therefore `unsafe`: the call is your
-promise to follow these rules. Outside agent-invoker mode `main_idle_strategy` does
-nothing, because the background conductor thread owns the idle strategy state. Offers
-on regular publications are safe from any thread. If several threads need to add or
-close resources, use the background conductor instead.
+promise to follow these rules. `main_idle_strategy` is `unsafe` too, and is only for
+agent-invoker mode: otherwise the background conductor thread uses the same idle
+strategy state. Offers on regular publications are safe from any thread. If several
+threads need to add or close resources, use the background conductor instead.
 
 ```rust,ignore
 // SAFETY: this thread drives the conductor and makes every add and close
@@ -84,7 +83,8 @@ unsafe { context.set_use_conductor_agent_invoker(true)? };
 let client = Aeron::new(&context)?;
 loop {
     let work = client.main_do_work()?;
-    client.main_idle_strategy(work);
+    // SAFETY: agent-invoker mode, on the thread that calls main_do_work
+    unsafe { client.main_idle_strategy(work) };
 }
 ```
 

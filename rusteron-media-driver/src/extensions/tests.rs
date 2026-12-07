@@ -407,8 +407,11 @@ fn manual_driver_runs_and_all_strategy_setters_reject_a_frozen_context() {
     assert_eq!(std::sync::Arc::strong_count(&state), 1);
     driver.start(true).unwrap();
     for _ in 0..10 {
-        let work = driver.main_do_work().unwrap();
-        driver.main_idle_strategy(work);
+        // SAFETY: `start(true)` on this thread, which alone uses the driver
+        unsafe {
+            let work = driver.main_do_work().unwrap();
+            driver.main_idle_strategy(work);
+        }
     }
 }
 

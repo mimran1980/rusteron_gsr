@@ -6473,29 +6473,6 @@ mod tests {
         Ok(())
     }
 
-    /// Outside agent-invoker mode the conductor thread owns the idle strategy state, so the
-    /// call must not run it. The default strategy sleeps 16 ms when there was no work
-    #[test]
-    #[serial]
-    fn main_idle_strategy_does_nothing_outside_agent_invoker_mode() -> Result<(), Box<dyn std::error::Error>> {
-        let driver = rusteron_media_driver::testing::EmbeddedDriver::launch()?;
-        let ctx = AeronContext::new()?;
-        ctx.set_dir(&driver.dir().into_c_string())?;
-        let aeron = Aeron::new(&ctx)?;
-        aeron.start()?;
-
-        let started = Instant::now();
-        for _ in 0..32 {
-            aeron.main_idle_strategy(0);
-        }
-        assert!(
-            started.elapsed() < Duration::from_millis(100),
-            "the idle strategy ran: {:?}",
-            started.elapsed()
-        );
-        Ok(())
-    }
-
     // Structural teardown verification via memory protection
     //
     // The Rc dependency graph orders teardown: `aeron_close()` fires only once every

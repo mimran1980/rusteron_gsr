@@ -48,8 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // SAFETY: printing copies the text before any setter can change it
     println!("media driver running in {}", unsafe { context.get_dir() });
     loop {
-        let work = driver.main_do_work()?;
-        driver.main_idle_strategy(work);
+        // SAFETY: this thread called `start(true)` and alone runs the main loop
+        unsafe {
+            let work = driver.main_do_work()?;
+            driver.main_idle_strategy(work);
+        }
     }
 }
 ```
@@ -78,9 +81,9 @@ and joins the driver on drop.
 </details>
 
 Call `start` once: a second call returns an error. `start(true)` leaves the main agent to
-the calling thread, which then calls `main_do_work`; without it, `main_do_work` returns an
-error. INVOKER mode requires it. `start(false)` runs every agent on native threads. See
-[driver extensions](../docs/driver-extensions.md#rules).
+the calling thread, which then calls `main_do_work` and `main_idle_strategy`, both `unsafe`.
+INVOKER mode requires it. `start(false)` runs every agent on native threads, so do not call
+them. See [driver extensions](../docs/driver-extensions.md#rules).
 
 ## UDP polling and send batches
 

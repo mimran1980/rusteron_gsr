@@ -659,10 +659,6 @@ pub struct ManagedCResource<T: NativeResource> {
     frozen: std::sync::atomic::AtomicBool,
     operation: std::sync::atomic::AtomicBool,
     started: std::sync::atomic::AtomicBool,
-    /// Set by a `start(true)` that succeeded, such as the driver's: the caller then owns the
-    /// main loop, which Aeron C does not record. Only the media driver crate uses it
-    #[allow(dead_code)]
-    manual_main_loop: std::sync::atomic::AtomicBool,
 }
 
 struct ResourceDependency<E: ?Sized> {
@@ -709,7 +705,6 @@ impl<T: NativeResource> ManagedCResource<T> {
             frozen: std::sync::atomic::AtomicBool::new(false),
             operation: std::sync::atomic::AtomicBool::new(false),
             started: std::sync::atomic::AtomicBool::new(false),
-            manual_main_loop: std::sync::atomic::AtomicBool::new(false),
         })
     }
 

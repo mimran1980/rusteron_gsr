@@ -412,6 +412,14 @@ fn cnc_read_lends_a_shared_handle() {}
 /// ```
 fn agent_invoker_opt_in_requires_unsafe() {}
 
+/// The idle strategy state also belongs to the background conductor thread.
+///
+/// ```compile_fail,E0133
+/// # use rusteron_client::*;
+/// fn check(client: &Aeron) { client.main_idle_strategy(0); }
+/// ```
+fn client_idle_strategy_requires_unsafe() {}
+
 /// ```no_run
 /// # use rusteron_client::*;
 /// fn check(context: &AeronContext) -> Result<(), AeronCError> {
@@ -419,7 +427,8 @@ fn agent_invoker_opt_in_requires_unsafe() {}
 ///     unsafe { context.set_use_conductor_agent_invoker(true)? };
 ///     let client = Aeron::new(context)?;
 ///     let work = client.main_do_work()?;
-///     client.main_idle_strategy(work);
+///     // SAFETY: agent-invoker mode, on the thread that calls main_do_work
+///     unsafe { client.main_idle_strategy(work) };
 ///     Ok(())
 /// }
 /// ```
@@ -633,6 +642,21 @@ fn counters_reader_atomic_loads() {}
 /// fn check(reader: &AeronCountersReader) -> Result<i64, AeronCError> { reader.get_counter_value(0) }
 /// ```
 fn counters_reader_value_stays_safe() {}
+
+/// The borrowed key points into driver memory that the driver rewrites when it frees the
+/// counter, so only the copying forms are public.
+///
+/// ```compile_fail,E0624
+/// # use rusteron_client::*;
+/// fn check(reader: &AeronCountersReader) { let _ = unsafe { reader.counter_key_bytes(0) }; }
+/// ```
+fn counters_reader_key_borrow_is_private() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(reader: &AeronCountersReader) -> Result<Vec<u8>, AeronCError> { reader.get_counter_key(0) }
+/// ```
+fn counters_reader_key_copy_stays_safe() {}
 
 /// `release` drops a reference without the retain that the owned image's drop releases.
 ///

@@ -699,20 +699,6 @@ impl<S: ResourceStorage<aeron_t>> Aeron<S> {
     fn uses_agent_invoker(&self) -> bool {
         self.context().get_use_conductor_agent_invoker()
     }
-
-    /// Run the conductor idle strategy for `work_count`, in agent-invoker mode only, on the
-    /// thread that calls [`Self::main_do_work`]. Otherwise it does nothing: the background
-    /// conductor thread owns the idle strategy state, and Aeron C does not check the mode.
-    #[inline]
-    pub fn main_idle_strategy(&self, work_count: ::std::os::raw::c_int) {
-        if !self.uses_agent_invoker() {
-            return;
-        }
-        #[cfg(feature = "log-c-bindings")]
-        log::info!("{}(client, work_count = {})", stringify!(aeron_main_idle_strategy), work_count);
-        // SAFETY: the handle keeps the client alive
-        unsafe { aeron_main_idle_strategy(self.get_inner(), work_count) }
-    }
 }
 
 impl AeronSubscription {
@@ -1292,12 +1278,12 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     }
 
     /// Borrow all [`AeronCountersReader::MAX_KEY_LENGTH`] bytes of a counter's key without a copy.
+    /// Private: the driver can rewrite the slot when it frees the counter, so callers copy it
+    /// at once, as [`Self::get_counter_key`] does.
     ///
     /// # Safety
-    /// The slice points into driver memory. If the counter is freed while you hold it, the
-    /// driver can reuse the slot and change these bytes. Only use it while the counter stays
-    /// allocated. Otherwise, use [`Self::get_counter_key`].
-    pub unsafe fn counter_key_bytes(&self, counter_id: i32) -> Result<&[u8], AeronCError> {
+    /// The slice points into driver memory. Copy it before doing anything else with the reader.
+    unsafe fn counter_key_bytes(&self, counter_id: i32) -> Result<&[u8], AeronCError> {
         let mut key_ptr: *mut u8 = std::ptr::null_mut();
         unsafe {
             let result = bindings::aeron_counters_reader_metadata_key(self.get_inner(), counter_id, &mut key_ptr);
@@ -1771,25 +1757,12 @@ impl<S: OwnerThread<aeron_subscription_t>> AeronSubscription<S> {
 }
 
 impl<S: ResourceStorage<aeron_subscription_t>> AeronSubscription<S> {
-    /// Accessor for the stream id (no direct C accessor exists for
-    /// subscriptions; backed by [`Self::get_constants`]). For a hot loop, call
-    /// [`Self::get_constants`] once and reuse the returned
-    /// [`AeronSubscriptionConstants`].
-    #[inline]
-    pub fn stream_id(&self) -> Result<i32, AeronCError> {
-        self.get_constants().map(|c| c.stream_id())
-    }
-
-    /// Accessor for the channel (see [`Self::stream_id`]).
+    /// Accessor for the channel, backed by [`Self::get_constants`] (the generated `stream_id`
+    /// and `registration_id` forwarders skip pointer fields). For a hot loop, call
+    /// [`Self::get_constants`] once and reuse the returned [`AeronSubscriptionConstants`].
     #[inline]
     pub fn channel(&self) -> Result<String, AeronCError> {
         self.get_constants().map(|c| c.channel().to_string())
-    }
-
-    /// Accessor for the registration id (see [`Self::stream_id`]).
-    #[inline]
-    pub fn registration_id(&self) -> Result<i64, AeronCError> {
-        self.get_constants().map(|c| c.registration_id())
     }
 }
 

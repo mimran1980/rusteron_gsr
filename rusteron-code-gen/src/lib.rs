@@ -35,7 +35,6 @@ use std::process::{Command, Stdio};
 
 pub const CUSTOM_AERON_CODE: &str = include_str!("./aeron_custom.rs");
 pub const CUSTOM_ARCHIVE_CODE: &str = include_str!("./aeron_custom_archive.rs");
-pub const CUSTOM_MEDIA_DRIVER_CODE: &str = include_str!("./aeron_custom_media_driver.rs");
 pub const COMMON_CODE: &str = include_str!("./common.rs");
 
 /// The owned assemblers in `aeron_custom.rs` (`FragmentAssembler`, `AeronImageFragmentAssembler`
@@ -526,7 +525,7 @@ mod tests {
             "media-driver.rs",
             "../rusteron-media-driver/docs-rs/aeron.rs",
             |t| !t.contains("pthread") && !t.contains("_t_"),
-            &[crate::CUSTOM_MEDIA_DRIVER_CODE],
+            &[],
         );
     }
 
@@ -654,12 +653,12 @@ mod tests {
     #[test]
     fn aeron_custom_rs_snapshots_match_source() {
         // each crate's committed aeron_custom.rs is the common custom code plus any
-        // per-crate custom code appended by its build config
+        // per-crate custom code appended by its build config (archive only, today)
         let no_extra: &[&str] = &[];
         for (crate_name, extra) in [
             ("client", no_extra),
             ("archive", &[crate::CUSTOM_ARCHIVE_CODE][..]),
-            ("media-driver", &[crate::CUSTOM_MEDIA_DRIVER_CODE][..]),
+            ("media-driver", no_extra),
         ] {
             // emulate append_to_file: each chunk is written as "\n{chunk}\n"
             let mut source = format!("\n{}\n", CUSTOM_AERON_CODE);
