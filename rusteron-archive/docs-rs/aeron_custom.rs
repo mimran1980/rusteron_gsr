@@ -1118,16 +1118,14 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
             _label_length: usize,
             clientd: *mut std::os::raw::c_void,
         ) {
-            // SAFETY: the synchronous native scan borrows the search and each key.
+            // SAFETY: the synchronous native scan borrows the search.
             let search = unsafe { &mut *clientd.cast::<Search<F>>() };
             if search.found.is_none() && search.type_id == type_id {
                 catch_panic((), || {
-                    let key = if key.is_null() {
-                        &[]
-                    } else {
-                        unsafe { std::slice::from_raw_parts(key, key_length) }
-                    };
-                    if (search.predicate)(key) {
+                    // SAFETY: C passes a pointer to `key_length` readable bytes, or null. The driver
+                    // zeroes a key when it frees the counter, so the predicate gets a copy.
+                    let key = unsafe { LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key, key_length) };
+                    if (search.predicate)(key.bytes()) {
                         search.found = Some(id);
                     }
                 });
@@ -1140,7 +1138,7 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
         };
         #[cfg(feature = "log-c-bindings")]
         log::info!("aeron_counters_reader_foreach_counter()");
-        // SAFETY: C retains neither the callback state nor its key slices.
+        // SAFETY: C retains neither the callback state nor the key it passes.
         unsafe {
             aeron_counters_reader_foreach_counter(self.get_inner(), Some(visit::<F>), (&raw mut search).cast());
         }

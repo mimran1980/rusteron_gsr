@@ -517,6 +517,47 @@ impl<T: NativeResource> Lent<'_, T> {
         )
     }
 }
+/// A stack copy of a record that the driver rewrites while a callback runs, such as a
+/// counter's key and label: Aeron zeroes a key when the counter is freed and writes a new
+/// label when the slot is reused. A callback gets the copy, so no slice or `&str` ever
+/// covers memory another process may change, and the text is validated on the copy.
+///
+/// The bytes are read one volatile byte at a time. That is a racy read, not an atomic one: if
+/// the driver rewrites the record at that moment the copy can be stale or torn, but it is
+/// plain owned memory from then on.
+pub struct LiveCopy<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+impl<const N: usize> LiveCopy<N> {
+    /// Copy up to `N` bytes from `src`. A null `src` gives an empty copy
+    ///
+    /// # Safety
+    /// `src` is null or points to at least `len.min(N)` readable bytes
+    #[inline]
+    pub unsafe fn new(src: *const u8, len: usize) -> Self {
+        let len = if src.is_null() { 0 } else { len.min(N) };
+        let mut bytes = [0u8; N];
+        for (index, byte) in bytes[..len].iter_mut().enumerate() {
+            // SAFETY: the caller guarantees `len.min(N)` readable bytes
+            *byte = unsafe { src.add(index).read_volatile() };
+        }
+        Self { bytes, len }
+    }
+
+    /// The copied bytes
+    #[inline]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+
+    /// The copied bytes as text, or `""` if they are not valid UTF-8. Validated on the copy
+    #[inline]
+    pub fn text(&self) -> &str {
+        std::str::from_utf8(self.bytes()).unwrap_or("")
+    }
+}
+
 impl<T: NativeResource> resource_sealed::Storage for Lent<'_, T> {}
 impl<T: NativeResource> ResourceStorage<T> for Lent<'_, T> {
     #[inline(always)]

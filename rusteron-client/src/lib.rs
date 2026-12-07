@@ -4711,6 +4711,60 @@ mod tests {
         drop(error_handler);
     }
 
+    /// The driver zeroes a counter's key when it frees the counter and rewrites its label when
+    /// it reuses the slot, so a scan callback must see a copy of both, never the live record
+    #[test]
+    #[serial]
+    fn counter_scans_lend_copies_of_the_key_and_label() {
+        let (aeron, driver, error_handler) = setup_aeron_for_uaf_test();
+        let counter = aeron
+            .add_counter(4321, b"key", "label_buffer", Duration::from_secs(5))
+            .unwrap();
+        let id = counter.get_constants().unwrap().counter_id();
+        let counters = aeron.counters_reader();
+        // SAFETY: the counter stays allocated, and only the addresses are read
+        let live_key = unsafe { counters.counter_key_bytes(id) }.unwrap().as_ptr();
+        let label_offset = std::mem::offset_of!(bindings::aeron_counter_metadata_descriptor_t, label)
+            - std::mem::offset_of!(bindings::aeron_counter_metadata_descriptor_t, key);
+        let live_label = live_key.wrapping_add(label_offset);
+
+        let mut seen = 0;
+        counters.foreach_counter_fn(|_, counter_id, _, key, label| {
+            if counter_id == id {
+                assert_ne!(key.as_ptr(), live_key, "the key is a copy");
+                assert_ne!(label.as_ptr(), live_label, "the label is a copy");
+                assert_eq!((&key[..3], label), (&b"key"[..], "label_buffer"));
+                seen += 1;
+            }
+        });
+        assert_eq!(seen, 1);
+
+        let handler = Handler::new(|_: i64, counter_id: i32, _: i32, key: &[u8], label: &str| {
+            if counter_id == id {
+                assert_ne!(key.as_ptr(), live_key, "the key is a copy");
+                assert_ne!(label.as_ptr(), live_label, "the label is a copy");
+            }
+        });
+        counters.foreach_counter(&handler);
+
+        counters.foreach_typed_counter_fn(|_, counter_id, _, key, label| {
+            if counter_id == id {
+                assert_ne!(key.as_ptr(), live_key, "the key is a copy");
+                assert_ne!(label.as_ptr(), live_label, "the label is a copy");
+            }
+        });
+
+        let found = counters.find_by_type_id(4321, |key| {
+            assert_ne!(key.as_ptr(), live_key, "the key is a copy");
+            key.starts_with(b"key")
+        });
+        assert_eq!(found, Some(id));
+
+        drop(counter);
+        drop(aeron);
+        teardown_aeron_after_uaf_test(driver, error_handler);
+    }
+
     /// A claim with no buffer (zeroed) gives an empty slice and no header, not a null pointer
     #[test]
     fn a_buffer_claim_with_no_buffer_has_no_data_and_no_header() {

@@ -206,6 +206,27 @@ const CONDUCTOR_THREAD_SAFE_FNS: &[&str] = &[
     "aeron_subscription_try_resolve_channel_endpoint_port",
 ];
 
+/// Callback arguments that point into a record the driver rewrites while the callback runs,
+/// audited by reading Aeron C: `(handler type, pointer argument, most bytes it can hold)`.
+/// `aeron_counters_reader_foreach_counter` passes the live key and label of each counter, and
+/// the driver zeroes a key when it frees the counter and rewrites the label when it reuses
+/// the slot. The trampoline copies each to the stack ([`LiveCopy`]) and validates UTF-8 on
+/// the copy, so the callback never holds a slice over driver memory. Every other byte or text
+/// argument is a view the callback may read in place (a fragment is the hot path and is not
+/// copied), so a new live record is added here after review
+const LIVE_RECORD_ARGS: &[(&str, &str, &str)] = &[
+    (
+        "aeron_counters_reader_foreach_counter_func_t",
+        "key",
+        "AeronCountersReader::MAX_KEY_LENGTH",
+    ),
+    (
+        "aeron_counters_reader_foreach_counter_func_t",
+        "label",
+        "AERON_COUNTER_MAX_LABEL_LENGTH as usize",
+    ),
+];
+
 /// Native getters whose output struct holds pointers into the queried handle. The lifetime-bound
 /// `get_*` forms are safe, the raw forms are `unsafe`
 const POINTER_OUTPUT_METHODS: &[&str] = &["constants", "buffers", "values", "get_buffers"];
@@ -3220,12 +3241,42 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
         })
         .collect();
 
+    // Copies of the live-record arguments (see LIVE_RECORD_ARGS): a statement per copy, and the
+    // expression that stands in for the argument
+    let mut live_copies = Vec::new();
+    let mut live_copy_args = std::collections::HashMap::new();
+    for (handler_type, arg_name, max) in LIVE_RECORD_ARGS {
+        if *handler_type != handler.type_name {
+            continue;
+        }
+        let Some(arg) = handler.args.iter().find(|a| a.name == *arg_name) else {
+            continue;
+        };
+        let (ArgProcessing::StringWithLength(pair) | ArgProcessing::ByteArrayWithLength(pair)) = &arg.processing else {
+            continue;
+        };
+        let (pointer, length) = (pair[0].as_ident(), pair[1].as_ident());
+        let copy = format_ident!("{}_copy", arg_name);
+        let max: TokenStream = max.parse().expect("LIVE_RECORD_ARGS holds a Rust expression");
+        // SAFETY: C passes a pointer to `length` readable bytes, or null; `LiveCopy` caps `length` at `max`
+        live_copies.push(quote! { let #copy = unsafe { LiveCopy::<{ #max }>::new(#pointer as *const u8, #length as usize) }; });
+        let access = if matches!(arg.processing, ArgProcessing::StringWithLength(_)) {
+            quote! { #copy.text() }
+        } else {
+            quote! { #copy.bytes() }
+        };
+        live_copy_args.insert(arg.name.clone(), access);
+    }
+
     let converted_args: Vec<TokenStream> = handler
         .args
         .iter()
         .filter_map(|arg| {
             let name = &arg.name;
             let arg_name = arg.as_ident();
+            if let Some(access) = live_copy_args.get(name) {
+                return Some(access.clone());
+            }
             // Skip closure argument - it's only used to get the closure reference
             // All other args (including other c_void args) are passed to the handler
             if name == &closure {
@@ -3442,8 +3493,8 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
             }
         }
     };
-    let handle_call = quote! { closure.#handle_method_name(#(#converted_args),*) };
-    let once_call = quote! { closure(#(#converted_args),*) };
+    let handle_call = quote! { #(#live_copies)* closure.#handle_method_name(#(#converted_args),*) };
+    let once_call = quote! { #(#live_copies)* closure(#(#converted_args),*) };
     let once_bound = quote! { FnMut(#(#fn_mut_args),*) -> #closure_return_type };
     let handle_bound = quote! { #closure_type_name };
     let mut trampolines = vec![trampoline(

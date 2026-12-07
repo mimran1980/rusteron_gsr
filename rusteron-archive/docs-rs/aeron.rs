@@ -930,6 +930,43 @@ impl<T: NativeResource> Lent<'_, T> {
         )
     }
 }
+#[doc = " A stack copy of a record that the driver rewrites while a callback runs, such as a"]
+#[doc = " counter's key and label: Aeron zeroes a key when the counter is freed and writes a new"]
+#[doc = " label when the slot is reused. A callback gets the copy, so no slice or `&str` ever"]
+#[doc = " covers memory another process may change, and the text is validated on the copy."]
+#[doc = ""]
+#[doc = " The bytes are read one volatile byte at a time. That is a racy read, not an atomic one: if"]
+#[doc = " the driver rewrites the record at that moment the copy can be stale or torn, but it is"]
+#[doc = " plain owned memory from then on."]
+pub struct LiveCopy<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+impl<const N: usize> LiveCopy<N> {
+    #[doc = " Copy up to `N` bytes from `src`. A null `src` gives an empty copy"]
+    #[doc = ""]
+    #[doc = " # Safety"]
+    #[doc = " `src` is null or points to at least `len.min(N)` readable bytes"]
+    #[inline]
+    pub unsafe fn new(src: *const u8, len: usize) -> Self {
+        let len = if src.is_null() { 0 } else { len.min(N) };
+        let mut bytes = [0u8; N];
+        for (index, byte) in bytes[..len].iter_mut().enumerate() {
+            *byte = unsafe { src.add(index).read_volatile() };
+        }
+        Self { bytes, len }
+    }
+    #[doc = " The copied bytes"]
+    #[inline]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+    #[doc = " The copied bytes as text, or `\"\"` if they are not valid UTF-8. Validated on the copy"]
+    #[inline]
+    pub fn text(&self) -> &str {
+        std::str::from_utf8(self.bytes()).unwrap_or("")
+    }
+}
 impl<T: NativeResource> resource_sealed::Storage for Lent<'_, T> {}
 impl<T: NativeResource> ResourceStorage<T> for Lent<'_, T> {
     #[inline(always)]
@@ -45381,26 +45418,18 @@ unsafe extern "C" fn aeron_counters_reader_foreach_counter_func_t_callback<
             }
             let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
             let closure: &mut F = &mut *state;
+            let key_copy = unsafe {
+                LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key as *const u8, key_length as usize)
+            };
+            let label_copy = unsafe {
+                LiveCopy::<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>::new(label as *const u8, label_length as usize)
+            };
             closure.handle_aeron_counters_reader_foreach_counter_func(
                 value.into(),
                 id.into(),
                 type_id.into(),
-                if key.is_null() {
-                    &[] as &[_]
-                } else {
-                    std::slice::from_raw_parts(key, key_length.try_into().unwrap())
-                },
-                if label.is_null() {
-                    ""
-                } else {
-                    unsafe {
-                        std::str::from_utf8(std::slice::from_raw_parts(
-                            label as *const u8,
-                            label_length.try_into().unwrap(),
-                        ))
-                        .unwrap_or("")
-                    }
-                },
+                key_copy.bytes(),
+                label_copy.text(),
             )
         },
     )
@@ -45460,26 +45489,17 @@ unsafe extern "C" fn aeron_counters_reader_foreach_counter_func_t_callback_catch
         }
         let mut state = unsafe { Handler::<F, P>::lock_raw(clientd) };
         let closure: &mut F = &mut *state;
+        let key_copy =
+            unsafe { LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key as *const u8, key_length as usize) };
+        let label_copy = unsafe {
+            LiveCopy::<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>::new(label as *const u8, label_length as usize)
+        };
         closure.handle_aeron_counters_reader_foreach_counter_func(
             value.into(),
             id.into(),
             type_id.into(),
-            if key.is_null() {
-                &[] as &[_]
-            } else {
-                std::slice::from_raw_parts(key, key_length.try_into().unwrap())
-            },
-            if label.is_null() {
-                ""
-            } else {
-                unsafe {
-                    std::str::from_utf8(std::slice::from_raw_parts(
-                        label as *const u8,
-                        label_length.try_into().unwrap(),
-                    ))
-                    .unwrap_or("")
-                }
-            },
+            key_copy.bytes(),
+            label_copy.text(),
         )
     })
 }
@@ -45536,26 +45556,17 @@ unsafe extern "C" fn aeron_counters_reader_foreach_counter_func_t_callback_for_o
             panic!("closure should not be null")
         }
         let closure: &mut F = unsafe { &mut *(clientd as *mut F) };
+        let key_copy =
+            unsafe { LiveCopy::<{ AeronCountersReader::MAX_KEY_LENGTH }>::new(key as *const u8, key_length as usize) };
+        let label_copy = unsafe {
+            LiveCopy::<{ AERON_COUNTER_MAX_LABEL_LENGTH as usize }>::new(label as *const u8, label_length as usize)
+        };
         closure(
             value.into(),
             id.into(),
             type_id.into(),
-            if key.is_null() {
-                &[] as &[_]
-            } else {
-                std::slice::from_raw_parts(key, key_length.try_into().unwrap())
-            },
-            if label.is_null() {
-                ""
-            } else {
-                unsafe {
-                    std::str::from_utf8(std::slice::from_raw_parts(
-                        label as *const u8,
-                        label_length.try_into().unwrap(),
-                    ))
-                    .unwrap_or("")
-                }
-            },
+            key_copy.bytes(),
+            label_copy.text(),
         )
     })
 }
