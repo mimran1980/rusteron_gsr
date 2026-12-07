@@ -27,13 +27,11 @@ local until reviewed.
   same image: Aeron C reads and writes the image position without synchronisation, so
   that is a data race, which in practice delivers fragments twice or skips them. Polling
   an image inside a poll of its own subscription also delivers fragments twice.
-- `AeronArchiveReplayMerge::new` is safe because the merge borrows its subscription. Any
-  use of the subscription on another thread while the merge polls (a poll, `image_count`,
-  `is_connected`, `image_at_index`, `image_by_session_id` or `for_each_image`) would be a
-  use-after-free: each moves the image list on, and the conductor frees an image the merge
-  is still reading. The borrow stops the subscription moving to another thread, and the
-  merge is local, so it stays on its thread too. Drop the merge before moving the
-  subscription.
+- `AeronArchiveReplayMerge::new` is `unsafe` too, for a different hazard. While the merge
+  lives, use its subscription only through the merge, on the merge's thread. Any use of
+  the subscription on another thread meanwhile (a poll, `image_count`, `is_connected`,
+  `image_at_index`, `image_by_session_id` or `for_each_image`) is a use-after-free: each
+  moves the image list on, and the conductor frees an image the merge is still reading.
 - Image callbacks run on the client conductor thread while your thread polls. The
   `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` they receive offer only what
   is safe there: constants, `is_closed`, end-of-stream and status reads. Polls,

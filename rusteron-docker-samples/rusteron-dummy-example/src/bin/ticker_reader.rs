@@ -49,18 +49,21 @@ fn main() -> Result<()> {
                             Handlers::NONE,
                             Duration::from_secs(5),
                         )?;
-                        let merge = AeronArchiveReplayMerge::new(
-                            &subscription,
-                            archive.clone(),
-                            &replay_channel.as_str().into_c_string(),
-                            c"aeron:udp?endpoint=localhost:0",
-                            // the writer's channel is already a full URI
-                            &TICKER_CHANNEL.into_c_string(),
-                            record.recording_id,
-                            record.start_position,
-                            Aeron::epoch_clock(),
-                            10_000,
-                        )?;
+                        // SAFETY: this thread polls the subscription only through the merge
+                        let merge = unsafe {
+                            AeronArchiveReplayMerge::new(
+                                &subscription,
+                                archive.clone(),
+                                &replay_channel.as_str().into_c_string(),
+                                c"aeron:udp?endpoint=localhost:0",
+                                // the writer's channel is already a full URI
+                                &TICKER_CHANNEL.into_c_string(),
+                                record.recording_id,
+                                record.start_position,
+                                Aeron::epoch_clock(),
+                                10_000,
+                            )
+                        }?;
 
                         // poll only the merge until it finishes: the archive client must not be used meanwhile
                         let (mut count, mut bytes) = (0usize, 0usize);
@@ -78,12 +81,12 @@ fn main() -> Result<()> {
                                 break;
                             }
                         }
-                        let merged = merge.is_merged();
-                        info!("replay merge finished [merged={merged}, count={count}, bytes={bytes}]");
-                        // the merge borrows the subscription, so drop it before the subscription moves
-                        drop(merge);
+                        info!(
+                            "replay merge finished [merged={}, count={count}, bytes={bytes}]",
+                            merge.is_merged()
+                        );
                         // once merged the subscription is on the live stream, so keep reading it as the live one
-                        if merged {
+                        if merge.is_merged() {
                             live_subscription = Some(subscription);
                         }
                     }

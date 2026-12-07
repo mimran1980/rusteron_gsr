@@ -987,46 +987,6 @@ impl<T: NativeResource> OwnerThread<T> for LiveCResource<T> {}
 impl<T: NativeResource> OwnerThread<T> for Inline<T> {}
 impl<T: NativeResource> OwnerThread<T> for ScopedInline<'_, T> {}
 impl<T: NativeResource> OwnerThread<T> for Borrowed<T> {}
-#[doc = " An owning handle that must not outlive a borrow of `P`, such as a replay merge, which polls"]
-#[doc = " its subscription's images and must meanwhile have that subscription to itself. It derefs to"]
-#[doc = " the borrowed form, which has no `Clone`, so the owner cannot leave the borrow. It is as"]
-#[doc = " `Send` as the handle it owns, and the borrow of a subscription is never `Send`, so it stays"]
-#[doc = " on the thread that made it"]
-pub struct Tied<'a, T: ResourceHandle, P> {
-    view: T::Borrowed,
-    _owner: T,
-    _parent: std::marker::PhantomData<&'a P>,
-}
-#[allow(private_bounds)]
-impl<'a, T: ResourceHandleExt, P> Tied<'a, T, P> {
-    #[doc = " # Safety"]
-    #[doc = " `owner` keeps its native object at a fixed address until it drops"]
-    #[allow(dead_code)]
-    #[inline]
-    pub(crate) unsafe fn new(owner: T, _parent: &'a P) -> Self {
-        let view = T::from_borrowed(unsafe { Borrowed::new(owner.resource().get()) });
-        Self {
-            view,
-            _owner: owner,
-            _parent: std::marker::PhantomData,
-        }
-    }
-}
-impl<T: ResourceHandle, P> std::ops::Deref for Tied<'_, T, P> {
-    type Target = T::Borrowed;
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        &self.view
-    }
-}
-impl<T: ResourceHandle, P> std::fmt::Debug for Tied<'_, T, P>
-where
-    T::Borrowed: std::fmt::Debug,
-{
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        self.view.fmt(f)
-    }
-}
 #[doc = " Storage allowed for audited shared wrappers. Retained dependencies and cleanup"]
 #[doc = " must also be safe to use and drop across threads."]
 #[doc(hidden)]
