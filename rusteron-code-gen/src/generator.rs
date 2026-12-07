@@ -3259,7 +3259,9 @@ pub fn generate_handlers(handler: &mut CHandler, bindings: &CBinding) -> TokenSt
         let copy = format_ident!("{}_copy", arg_name);
         let max: TokenStream = max.parse().expect("LIVE_RECORD_ARGS holds a Rust expression");
         // SAFETY: C passes a pointer to `length` readable bytes, or null; `LiveCopy` caps `length` at `max`
-        live_copies.push(quote! { let #copy = unsafe { LiveCopy::<{ #max }>::new(#pointer as *const u8, #length as usize) }; });
+        live_copies.push(
+            quote! { let #copy = unsafe { LiveCopy::<{ #max }>::new(#pointer as *const u8, #length as usize) }; },
+        );
         let access = if matches!(arg.processing, ArgProcessing::StringWithLength(_)) {
             quote! { #copy.text() }
         } else {
@@ -5530,31 +5532,69 @@ mod tests {
         }
     }
 
-    /// A new output slot needs its methods and zeroed constructors reviewed, so any change
-    /// to this list fails here first
-    #[test]
-    fn only_the_buffer_claim_is_an_output_slot() {
-        for file in ["client", "archive", "media-driver"] {
+    fn all_bindings() -> [CBinding; 3] {
+        ["client", "archive", "media-driver"].map(|file| {
             let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{file}.rs"));
-            let bindings = crate::parse_bindings(&path);
-            let slots = bindings
-                .wrappers
-                .values()
-                .filter(|wrapper| wrapper.is_output_slot())
-                .map(|wrapper| wrapper.type_name.as_str())
-                .collect_vec();
-            assert_eq!(slots, ["aeron_buffer_claim_t"], "{file}");
-        }
+            crate::parse_bindings(&path)
+        })
+    }
+
+    /// The rule the output-slot table replaced, kept only to flag candidates: a plain struct
+    /// that callers allocate empty, whose methods take nothing else, whose only pointers are
+    /// byte buffers, and which another handle's native call fills through a `*mut` argument
+    fn looks_like_output_slot(wrapper: &CWrapper, wrappers: &BTreeMap<String, CWrapper>) -> bool {
+        !wrapper.opaque
+            && !wrapper.methods.is_empty()
+            && wrapper.methods.iter().all(|method| method.arguments.len() == 1)
+            && wrapper
+                .fields
+                .iter()
+                .all(|field| wrapper.native_types.facts(&field.as_type()).zero_valid == Some(true))
+            && wrapper.fields.iter().any(Arg::is_mut_byte_array)
+            && wrapper
+                .fields
+                .iter()
+                .all(|field| field.is_mut_byte_array() || !wrapper.field_borrows_native_storage(field, wrappers))
+            && wrappers.values().any(|other| {
+                other.type_name != wrapper.type_name
+                    && other.methods.iter().any(|method| {
+                        method
+                            .arguments
+                            .iter()
+                            .skip(1)
+                            .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == wrapper.type_name)
+                    })
+            })
+    }
+
+    /// A native object with a `start` method, which runs agent threads
+    fn starts_threads(wrapper: &CWrapper) -> bool {
+        wrapper.is_native_object()
+            && wrapper
+                .methods
+                .iter()
+                .any(|method| method.struct_method_name == "start")
+    }
+
+    /// The rule the native-thread table replaced, kept only to flag candidates: a native object
+    /// that `start`s, and the context its constructor takes
+    fn looks_like_native_thread_owner(wrapper: &CWrapper, wrappers: &BTreeMap<String, CWrapper>) -> bool {
+        starts_threads(wrapper)
+            || wrappers.values().filter(|other| starts_threads(other)).any(|starter| {
+                starter.native_constructors().any(|method| {
+                    method
+                        .arguments
+                        .iter()
+                        .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == wrapper.type_name)
+                })
+            })
     }
 
     /// The tables name types that exist, so a typo or a C rename cannot silently turn a
-    /// classification off, and a new native object that `start`s threads must be reviewed
+    /// classification off
     #[test]
     fn safety_tables_name_real_types() {
-        let types = ["client", "archive", "media-driver"].map(|file| {
-            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{file}.rs"));
-            crate::parse_bindings(&path)
-        });
+        let types = all_bindings();
         for (name, reason) in OUTPUT_SLOT_TYPES.iter().chain(NATIVE_THREAD_TYPES) {
             assert!(!reason.is_empty(), "{name}");
             assert!(
@@ -5562,19 +5602,97 @@ mod tests {
                 "{name} is in no bindings file"
             );
         }
-        for bindings in &types {
+        for (handler, arg, max) in LIVE_RECORD_ARGS {
+            assert!(!max.is_empty(), "{handler} {arg}");
+            assert!(
+                types.iter().any(|bindings| bindings
+                    .handlers
+                    .iter()
+                    .any(|h| h.type_name == *handler && h.args.iter().any(|a| a.name == *arg))),
+                "{handler} has no argument {arg} in any bindings file"
+            );
+        }
+    }
+
+    /// A new output slot, a new native object with a `start` (such as `aeron_agent_start`'s
+    /// owner), or a new context a starter takes is flagged until it is audited and listed. The
+    /// detectors only find candidates, so the tables may list more than they flag
+    #[test]
+    fn candidates_found_by_the_old_rules_are_in_the_tables() {
+        for bindings in &all_bindings() {
             for wrapper in bindings.wrappers.values() {
-                let starts = wrapper.is_native_object()
-                    && wrapper
-                        .methods
-                        .iter()
-                        .any(|method| method.struct_method_name == "start");
-                assert!(
-                    !starts || wrapper.runs_native_threads(),
-                    "{} has a native `start`: audit it and add it to NATIVE_THREAD_TYPES",
-                    wrapper.type_name
-                );
+                if looks_like_output_slot(wrapper, &bindings.wrappers) {
+                    assert!(
+                        wrapper.is_output_slot(),
+                        "{} looks like an output slot: audit it and add it to OUTPUT_SLOT_TYPES",
+                        wrapper.type_name
+                    );
+                }
+                if looks_like_native_thread_owner(wrapper, &bindings.wrappers) {
+                    assert!(
+                        wrapper.runs_native_threads(),
+                        "{} starts native threads or is a starter's context: audit it and add it to NATIVE_THREAD_TYPES",
+                        wrapper.type_name
+                    );
+                }
             }
+        }
+    }
+
+    /// Every listed starter's constructor takes its context by `*mut`, and that context is
+    /// listed too, since the starter's threads write to it
+    #[test]
+    fn a_starters_context_is_in_the_native_thread_table() {
+        let mut listed_starters = 0;
+        for bindings in &all_bindings() {
+            for starter in bindings.wrappers.values().filter(|w| starts_threads(w)) {
+                assert!(starter.runs_native_threads(), "{} is unlisted", starter.type_name);
+                listed_starters += 1;
+                for method in starter.native_constructors() {
+                    for arg in method.arguments.iter().filter(|arg| arg.is_single_mut_pointer()) {
+                        if let Some(context) = bindings.wrappers.get(arg.base_type()) {
+                            assert!(
+                                context.runs_native_threads(),
+                                "{} takes {} by `*mut`, so {} must be in NATIVE_THREAD_TYPES",
+                                starter.type_name,
+                                context.type_name,
+                                context.type_name
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(listed_starters >= 2, "found no starters: the detector is broken");
+    }
+
+    /// `aeron_agent_runner_t` stays out of the table. Its `aeron_agent_start` does not carry the
+    /// type's prefix, so no wrapper method named `start` belongs to it, and it is only ever embedded
+    /// in `aeron_t` and `aeron_driver_t`, which are listed. This pins that reading: if the generator
+    /// starts to attach the function to the runner, the detector above flags it for a new audit
+    #[test]
+    fn the_agent_runner_has_no_start_method_of_its_own() {
+        for bindings in &all_bindings() {
+            let Some(runner) = bindings.wrappers.get("aeron_agent_runner_t") else {
+                continue;
+            };
+            assert!(!starts_threads(runner), "audit aeron_agent_runner_t, then list it");
+            assert!(!runner.runs_native_threads());
+        }
+    }
+
+    /// The old rule must not find anything beyond the one audited slot, so a new slot shows
+    /// up as a table change in review
+    #[test]
+    fn only_the_buffer_claim_is_an_output_slot() {
+        for bindings in &all_bindings() {
+            let slots = bindings
+                .wrappers
+                .values()
+                .filter(|wrapper| wrapper.is_output_slot())
+                .map(|wrapper| wrapper.type_name.as_str())
+                .collect_vec();
+            assert!(slots.iter().all(|slot| *slot == "aeron_buffer_claim_t"), "{slots:?}");
         }
     }
 
