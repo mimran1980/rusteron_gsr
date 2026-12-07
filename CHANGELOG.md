@@ -14,7 +14,8 @@ Early history predating the available release tags is grouped separately.
 - Breaking: image callbacks receive `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` (and `AeronImageConstants::subscription` returns the lent form), which cannot poll, read `position`, `reject` or walk the image list.
 - Breaking: polls, `as_ref` and the image list methods of `AeronSubscription` and `AeronImage` need `OwnerThread` storage.
 - Breaking: `AeronImage::release` and every wrapped native `_release` need `unsafe`.
-- Breaking: `AeronCountersReader::addr_atomic` returns the load-only `&AeronCounterLoad`, and `counter_key_bytes` is private: use `get_counter_key`.
+- Breaking: `AeronCountersReader::addr_atomic` returns the load-only `&AeronCounterLoad`.
+- `AeronCountersReader::get_counter_key`, `get_counter_key_into` and `get_counter_key_str` copy the key out with volatile reads before looking at it, and the text form checks UTF-8 on the copy. A key the driver is rewriting can still be stale or torn.
 - Breaking: `AeronDriver::conductor`, `sender`, `receiver`, `native_resource_agent` and `runners`, and the `AeronDriverContext` getters for queues, trackers, port managers, the loss report and pointers into the live driver (counters manager, error log, proxies, clocks, `next_receiver_id`) need `unsafe`. Neither type converts into its C struct by value, and `Debug` no longer prints them.
 - Breaking: `AeronSubscription::image_at_index`, `image_by_session_id` and `AeronArchiveReplayMerge::new` need `unsafe`: the handle shares the `Send` subscription's position, and no borrow stops another thread polling the subscription meanwhile.
 

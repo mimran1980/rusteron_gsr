@@ -1258,6 +1258,12 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
     ///
     /// This also succeeds for a freed counter. To check a counter is live, also check
     /// [`Self::counter_state`] and [`Self::counter_type_id`].
+    ///
+    /// The copy is not atomic. The driver may rewrite the key while it frees the counter and
+    /// reuses its slot, so a key read for a counter that is being freed can be stale or torn,
+    /// a mix of the old and new keys. A key read while the counter stays allocated is exact.
+    /// Checking [`Self::counter_state`] before and after the copy narrows the window, but
+    /// cannot rule out a free and reuse in between
     #[inline]
     pub fn get_counter_key(&self, counter_id: i32) -> Result<Vec<u8>, AeronCError> {
         let mut dst = Vec::with_capacity(AeronCountersReader::MAX_KEY_LENGTH);
@@ -1265,41 +1271,65 @@ impl<S: ResourceStorage<aeron_counters_reader_t>> AeronCountersReader<S> {
         Ok(dst)
     }
 
-    /// Replace `dst` with the counter's key. See [`Self::get_counter_key`].
+    /// Replace `dst` with the counter's key. See [`Self::get_counter_key`] for what a copy of
+    /// a key that is being freed can hold.
     #[inline]
     pub fn get_counter_key_into(&self, counter_id: i32, dst: &mut Vec<u8>) -> Result<(), AeronCError> {
         dst.clear();
-        // SAFETY: copied out straight away
-        dst.extend_from_slice(unsafe { self.counter_key_bytes(counter_id)? });
+        dst.extend_from_slice(&self.copy_counter_key(counter_id)?);
         Ok(())
     }
 
     /// Get the bytes up to the first zero, or all of them if there is none.
     /// Use this for keys set from a string. Binary keys need [`Self::get_counter_key`].
+    ///
+    /// The key is copied out first and only the copy is checked as UTF-8, so a key the driver
+    /// is rewriting gives an error or a stale or torn string, never a read of changing bytes
+    /// by the checker. See [`Self::get_counter_key`].
     pub fn get_counter_key_str(&self, counter_id: i32) -> Result<String, AeronCError> {
-        // SAFETY: copied into the returned `String` before returning
-        let key = unsafe { self.counter_key_bytes(counter_id)? };
-        let text = std::ffi::CStr::from_bytes_until_nul(key).map_or(key, std::ffi::CStr::to_bytes);
+        let key = self.copy_counter_key(counter_id)?;
+        let text = std::ffi::CStr::from_bytes_until_nul(&key).map_or(&key[..], std::ffi::CStr::to_bytes);
         std::str::from_utf8(text)
             .map(str::to_owned)
             .map_err(|_| AeronCError::from_code(PARSE_CSTR_ERROR_CODE))
     }
 
     /// Borrow all [`AeronCountersReader::MAX_KEY_LENGTH`] bytes of a counter's key without a copy.
-    /// Private: the driver can rewrite the slot when it frees the counter, so callers copy it
-    /// at once, as [`Self::get_counter_key`] does.
     ///
     /// # Safety
-    /// The slice points into driver memory. Copy it before doing anything else with the reader.
-    unsafe fn counter_key_bytes(&self, counter_id: i32) -> Result<&[u8], AeronCError> {
+    /// The slice points into driver memory. If the counter is freed while you hold it, the
+    /// driver can reuse the slot and rewrite these bytes while you read them, which is a data
+    /// race: undefined behaviour. Only use the slice while the counter stays allocated, which
+    /// the caller must guarantee, for example because it owns the counter. Otherwise use
+    /// [`Self::get_counter_key`], whose copy can be stale or torn but is never read through a
+    /// slice
+    pub unsafe fn counter_key_bytes(&self, counter_id: i32) -> Result<&[u8], AeronCError> {
+        let key_ptr = self.counter_key_ptr(counter_id)?;
+        // SAFETY: the pointer addresses the key's `MAX_KEY_LENGTH` bytes in the mapped metadata
+        // buffer, which the reader keeps alive. The caller upholds the contract above
+        Ok(unsafe { std::slice::from_raw_parts(key_ptr, AeronCountersReader::MAX_KEY_LENGTH) })
+    }
+
+    fn counter_key_ptr(&self, counter_id: i32) -> Result<*const u8, AeronCError> {
         let mut key_ptr: *mut u8 = std::ptr::null_mut();
-        unsafe {
-            let result = bindings::aeron_counters_reader_metadata_key(self.get_inner(), counter_id, &mut key_ptr);
-            if result < 0 || key_ptr.is_null() {
-                return Err(AeronCError::from_code(result));
-            }
-            Ok(std::slice::from_raw_parts(key_ptr, AeronCountersReader::MAX_KEY_LENGTH))
+        // SAFETY: C bounds-checks the id and writes a pointer into the metadata buffer
+        let result = unsafe { bindings::aeron_counters_reader_metadata_key(self.get_inner(), counter_id, &mut key_ptr) };
+        if result < 0 || key_ptr.is_null() {
+            return Err(AeronCError::from_code(result));
         }
+        Ok(key_ptr)
+    }
+
+    /// Copy the key out of driver memory one volatile byte read at a time, before anything
+    /// looks at the bytes, so no slice or checker ever reads memory the driver may rewrite
+    fn copy_counter_key(&self, counter_id: i32) -> Result<[u8; AeronCountersReader::MAX_KEY_LENGTH], AeronCError> {
+        let key_ptr = self.counter_key_ptr(counter_id)?;
+        let mut copy = [0u8; AeronCountersReader::MAX_KEY_LENGTH];
+        for (index, byte) in copy.iter_mut().enumerate() {
+            // SAFETY: the key has `MAX_KEY_LENGTH` bytes in the mapping that the reader keeps alive
+            *byte = unsafe { key_ptr.add(index).read_volatile() };
+        }
+        Ok(copy)
     }
 
     /// The current value of a counter. An error if `counter_id` is not a counter id, for

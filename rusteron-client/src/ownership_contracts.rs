@@ -686,13 +686,22 @@ fn counters_reader_atomic_loads() {}
 fn counters_reader_value_stays_safe() {}
 
 /// The borrowed key points into driver memory that the driver rewrites when it frees the
-/// counter, so only the copying forms are public.
+/// counter, so borrowing it is `unsafe`. The copying forms are safe.
 ///
-/// ```compile_fail,E0624
+/// ```compile_fail,E0133
 /// # use rusteron_client::*;
-/// fn check(reader: &AeronCountersReader) { let _ = unsafe { reader.counter_key_bytes(0) }; }
+/// fn check(reader: &AeronCountersReader) { let _ = reader.counter_key_bytes(0); }
 /// ```
-fn counters_reader_key_borrow_is_private() {}
+fn counters_reader_key_borrow_requires_unsafe() {}
+
+/// ```no_run
+/// # use rusteron_client::*;
+/// fn check(reader: &AeronCountersReader) {
+///     // SAFETY: the counter stays allocated while the slice is read
+///     let _ = unsafe { reader.counter_key_bytes(0) };
+/// }
+/// ```
+fn counters_reader_key_borrow_compiles_inside_unsafe() {}
 
 /// ```no_run
 /// # use rusteron_client::*;

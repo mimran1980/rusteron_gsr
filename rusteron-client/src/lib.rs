@@ -2627,6 +2627,23 @@ mod tests {
         assert_eq!(reader.get_counter_key_str(counter_id)?, "key");
         assert!(reader.get_counter_key_str(-1).is_err());
 
+        // The text form checks only its copy: bad UTF-8 is an error, and a key that fills the
+        // slot with no terminating zero is returned whole.
+        let invalid = aeron.add_counter(126, &[0xff, 0xfe], "invalid_key", Duration::from_secs(5))?;
+        assert!(
+            reader
+                .get_counter_key_str(invalid.get_constants()?.counter_id())
+                .is_err()
+        );
+        let full_key = [b'k'; AeronCountersReader::MAX_KEY_LENGTH];
+        let full = aeron.add_counter(127, &full_key, "full_key", Duration::from_secs(5))?;
+        assert_eq!(
+            reader
+                .get_counter_key_str(full.get_constants()?.counter_id())?
+                .as_bytes(),
+            full_key
+        );
+
         // Keys are binary: zero bytes before non-zero ones must not cut the key short.
         let mut binary_key = Vec::from(0u64.to_le_bytes());
         binary_key.extend_from_slice(&7u32.to_le_bytes());
