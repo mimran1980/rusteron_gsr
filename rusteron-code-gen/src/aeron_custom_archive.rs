@@ -477,11 +477,14 @@ impl AeronArchiveReplayMerge {
     ///
     /// # Safety
     /// The `Send` subscription can move to another thread while the merge lives, and no
-    /// borrow ties the two together. Until the merge drops, poll the subscription only
-    /// through the merge, and never on another thread while the merge is polled: the merge's
-    /// catch-up moves the image list on, and the client conductor then frees an image, and
-    /// unmaps its log buffer, while the other thread still reads it (a use-after-free). The
-    /// merge keeps the native subscription and archive open, so it cannot outlive them
+    /// borrow ties the two together. Until the merge drops, use the subscription only
+    /// through the merge, and never on another thread while the merge is polled. That
+    /// covers every call that reads or advances the subscription's image list, not only
+    /// polls: `image_count`, `is_connected`, `image_at_index`, `image_by_session_id` and
+    /// `for_each_image`. The merge's catch-up moves the image list on, and the client
+    /// conductor then frees an image, and unmaps its log buffer, while the other thread
+    /// still reads it (a use-after-free). The merge keeps the native subscription and
+    /// archive open, so it cannot outlive them
     pub unsafe fn new(
         subscription: &AeronSubscription,
         archive: AeronArchive,
