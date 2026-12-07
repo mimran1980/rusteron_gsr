@@ -4,23 +4,18 @@ Main changes, newest first, grouped by published crate version. Release-only
 commits, build logs, and changes later reverted or superseded are omitted.
 Early history predating the available release tags is grouped separately.
 
-## Unreleased
+## 0.3.7
 
-- Soundness
-  - Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`. The claim keeps neither the term buffer nor its client alive, and a default claim holds null pointers. `try_claim_owned` stays safe: its `AeronClaim` borrows the publication.
-  - Breaking: `AeronCnc::read` lends `&AeronCncRef` instead of `&mut AeronCncRef`, so a handle cannot be swapped into an outer read and used after its own read closes the file. Closures without a type annotation need no change.
-  - Breaking: `AeronContext::set_use_conductor_agent_invoker` needs `unsafe`. In agent-invoker mode Aeron C runs conductor work on every thread that adds, closes or drives the client, which `Aeron: Sync` cannot check.
-  - `Aeron::main_idle_strategy` does nothing outside agent-invoker mode, where the background conductor thread owns the idle strategy state. Aeron C does not check the mode.
-  - `AeronSubscription::image_at_index`, `image_by_session_id` and `AeronArchiveReplayMerge::new` document the danger the type system cannot catch: polling a retained image, or a replay merge, while another thread polls its subscription. For an image that is a data race on the image position; for a replay merge it is a use-after-free.
-  - Breaking: image callbacks receive `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` instead of `&AeronSubscriptionRef` and `&AeronImageRef`, and `AeronImageConstants::subscription` returns the lent form. Lent handles keep constants, `is_closed`, end-of-stream and channel status reads, but cannot poll, read `position`, `reject`, or call `is_connected`, `status`, `image_count` or `for_each_image`: callbacks run on the client conductor thread while the application polls, so these raced the polling thread or let the conductor free an image list still in use.
-  - Breaking: on `AeronSubscription` and `AeronImage`, `as_ref` and the methods that poll or read the image list take storage bounded by `OwnerThread` (owning and borrowed handles on the owner's thread) instead of any `ResourceStorage`. Generic helpers that call them, and fragment assembler `poll` calls, need `S: OwnerThread<..>`. Other handles are unchanged.
-  - Breaking: `AeronImage::release`, like every wrapped native `_release` function, needs `unsafe`. It drops a reference without a matching retain, so a call on a borrowed or retained image let the conductor free it while it was still in use.
-  - Breaking: `AeronCountersReader::addr_atomic` returns `&AeronCounterLoad`, which can only `load`, instead of `&AtomicI64`. Aeron C reads counters with plain loads, so a store through the reader raced them and could corrupt positions the client and driver rely on. `.load(..)` calls compile unchanged; `AeronCounter::addr_atomic` still writes a counter you own.
-  - Breaking: `AeronDriver::main_do_work` returns an error, and `main_idle_strategy` does nothing, unless `start(true)` succeeded on the owning handle. Aeron C does not check that `start(true)` left the conductor to the caller, so after `start(false)` they raced the conductor thread.
-  - Breaking: a second `AeronDriver::start` returns an error. Aeron C let `start(false)` after `start(true)` start a conductor thread under the caller's main loop.
-  - Breaking: getters that copy a struct embedded in the driver or its context need `unsafe`: `AeronDriver::conductor`, `sender`, `receiver`, `native_resource_agent` and `runners`, and the `AeronDriverContext` queue, tracker, port manager and loss report getters. `AeronDriver` and `AeronDriverContext` no longer convert into their C struct by value. The driver's threads change these structs while it runs. `Debug` for `AeronDriver` no longer prints them.
-  - Breaking: `AeronDriverContext` getters for pointers into the running driver need `unsafe`: the counters manager, system counters, error log, conductor, sender, receiver and resource agent proxies, cached clocks, duty cycle trackers, port managers, name resolver tracker, channel bindings and dynamic libraries, and `next_receiver_id`, which the receiver thread increments. The pointers dangle once the driver drops, and `driver.context()` reached them from safe code. `Debug` for the context no longer prints them.
-  - `AeronClaim` documents the media driver's publication unblock timeout: a claim held past it may be rewritten as padding while it is still being written.
+- Breaking: `AeronBufferClaim::commit`, `abort`, `data` and `frame_header_mut` need `unsafe`. `try_claim_owned` stays safe.
+- Breaking: `AeronContext::set_use_conductor_agent_invoker`, `Aeron::main_idle_strategy`, `AeronDriver::main_do_work` and `AeronDriver::main_idle_strategy` need `unsafe`.
+- Breaking: a second `AeronDriver::start` returns an error.
+- Breaking: `AeronCnc::read` lends `&AeronCncRef` instead of `&mut AeronCncRef`.
+- Breaking: image callbacks receive `&AeronSubscriptionLent<'_>` and `&AeronImageLent<'_>` (and `AeronImageConstants::subscription` returns the lent form), which cannot poll, read `position`, `reject` or walk the image list.
+- Breaking: polls, `as_ref` and the image list methods of `AeronSubscription` and `AeronImage` need `OwnerThread` storage.
+- Breaking: `AeronImage::release` and every wrapped native `_release` need `unsafe`.
+- Breaking: `AeronCountersReader::addr_atomic` returns the load-only `&AeronCounterLoad`, and `counter_key_bytes` is private: use `get_counter_key`.
+- Breaking: `AeronDriver::conductor`, `sender`, `receiver`, `native_resource_agent` and `runners`, and the `AeronDriverContext` getters for queues, trackers, port managers, the loss report and pointers into the live driver (counters manager, error log, proxies, clocks, `next_receiver_id`) need `unsafe`. Neither type converts into its C struct by value, and `Debug` no longer prints them.
+- `image_at_index`, `image_by_session_id`, `AeronArchiveReplayMerge::new` and `AeronClaim` document the dangers the types cannot check.
 
 ## 0.3.5
 
