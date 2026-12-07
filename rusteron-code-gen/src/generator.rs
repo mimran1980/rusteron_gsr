@@ -147,6 +147,36 @@ const CONDUCTOR_THREAD_FNS: &[&str] = &[
     "aeron_driver_main_idle_strategy",
 ];
 
+/// Output slots, audited by reading Aeron C: plain structs that a caller allocates empty and
+/// another handle's native call fills with views into memory it does not keep alive. Their own
+/// methods then follow stored pointers, so they are `unsafe` (see [`CWrapper::is_output_slot`]).
+/// No structural rule separates them from a struct that fills itself, such as a mapped file, or
+/// from a record to read, so a new slot is added here after review
+const OUTPUT_SLOT_TYPES: &[(&str, &str)] = &[(
+    "aeron_buffer_claim_t",
+    "`try_claim` stores pointers into the term buffer, which the claim neither keeps open nor locks",
+)];
+
+/// Native objects whose agent threads change their fields while they run, audited by reading
+/// Aeron C: a by-value copy or a pointer follow can race those threads (see
+/// [`CWrapper::runs_native_threads`]). A context is listed with the object that takes it. A name
+/// list, because no structural rule tells them apart from objects with no threads
+const NATIVE_THREAD_TYPES: &[(&str, &str)] = &[
+    ("aeron_t", "`start` runs the client conductor agent thread"),
+    (
+        "aeron_context_t",
+        "the conductor reads and writes the client's context while it runs",
+    ),
+    (
+        "aeron_driver_t",
+        "`start` runs the driver's conductor, sender and receiver agents",
+    ),
+    (
+        "aeron_driver_context_t",
+        "the driver agents read and write its context while they run",
+    ),
+];
+
 /// Scalar fields of a live object (see [`CWrapper::runs_native_threads`]) that its threads
 /// write while it runs, found by reading Aeron C: the conductor assigns `next_receiver_id++`
 /// to each new receive endpoint. Every other field is written only before the object starts,
@@ -240,9 +270,7 @@ impl MethodUnsafety {
                         if path.path.segments.last().is_some_and(|segment|
                             callback_aliases.contains(&segment.ident.to_string()))))
             });
-        let follows_slot_pointers = wrappers
-            .get(type_name)
-            .is_some_and(|wrapper| wrapper.is_output_slot(wrappers));
+        let follows_slot_pointers = wrappers.get(type_name).is_some_and(CWrapper::is_output_slot);
         Self {
             raw_pointer_args,
             raw_callback_args,
@@ -958,36 +986,11 @@ impl CWrapper {
                 .all(|field| field.is_c_string_any() || !self.field_borrows_native_storage(field, wrappers))
     }
 
-    /// A plain struct that callers allocate empty for another handle's native call to fill,
-    /// such as the buffer claim `try_claim` writes. Zeroed storage is a valid output slot. Its
-    /// own methods take nothing but the struct, so they act on the pointers that call stored,
-    /// which Rust cannot tie to the filling handle: those methods are `unsafe`. A struct with
-    /// methods that take more, such as a mapped file's `map_*`, fills itself and is not a slot.
-    /// The call stores views into a byte buffer, so the struct's only pointers are `*mut u8`:
-    /// a record holding strings, structs or links is filled by its caller or is data to read
-    pub(crate) fn is_output_slot(&self, wrappers: &BTreeMap<String, CWrapper>) -> bool {
-        !self.opaque
-            && !self.methods.is_empty()
-            && self.methods.iter().all(|method| method.arguments.len() == 1)
-            && self
-                .fields
-                .iter()
-                .all(|field| self.native_types.facts(&field.as_type()).zero_valid == Some(true))
-            && self.fields.iter().any(Arg::is_mut_byte_array)
-            && self
-                .fields
-                .iter()
-                .all(|field| field.is_mut_byte_array() || !self.field_borrows_native_storage(field, wrappers))
-            && wrappers.values().any(|other| {
-                other.type_name != self.type_name
-                    && other.methods.iter().any(|method| {
-                        method
-                            .arguments
-                            .iter()
-                            .skip(1)
-                            .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == self.type_name)
-                    })
-            })
+    /// A struct that callers allocate empty for another handle's native call to fill: a type in
+    /// [`OUTPUT_SLOT_TYPES`]. Zeroed storage is a valid slot. Its methods act on the pointers
+    /// that call stored, which Rust cannot tie to the filling handle, so they are `unsafe`
+    pub(crate) fn is_output_slot(&self) -> bool {
+        OUTPUT_SLOT_TYPES.iter().any(|(name, _)| *name == self.type_name)
     }
 
     /// A value that a handle lent to the conductor thread can fill through one of its safe
@@ -1019,25 +1022,10 @@ impl CWrapper {
         })
     }
 
-    /// A native object whose `start` runs agent threads, such as the client or the driver, or
-    /// the context its constructor takes. Those threads change its fields while it runs
-    pub(crate) fn runs_native_threads(&self, wrappers: &BTreeMap<String, CWrapper>) -> bool {
-        let starts = |wrapper: &CWrapper| {
-            wrapper
-                .methods
-                .iter()
-                .any(|method| method.struct_method_name == "start")
-                && wrapper.is_native_object()
-        };
-        starts(self)
-            || wrappers.values().filter(|wrapper| starts(wrapper)).any(|wrapper| {
-                wrapper.native_constructors().any(|method| {
-                    method
-                        .arguments
-                        .iter()
-                        .any(|arg| arg.is_single_mut_pointer() && arg.base_type() == self.type_name)
-                })
-            })
+    /// A native object whose agent threads change its fields while it runs: a type in
+    /// [`NATIVE_THREAD_TYPES`]
+    pub(crate) fn runs_native_threads(&self) -> bool {
+        NATIVE_THREAD_TYPES.iter().any(|(name, _)| *name == self.type_name)
     }
 
     /// A field embedding a native struct, or an array of them, such as the driver's agents or
@@ -2022,16 +2010,14 @@ impl CWrapper {
                         _owner: std::marker::PhantomData,
                     }) };
                 }
-                let runs_native_threads = self.runs_native_threads(cwrappers);
+                let runs_native_threads = self.runs_native_threads();
                 let copies_live_struct = Self::embeds_native_struct(&arg, cwrappers) && runs_native_threads;
                 // C points such a field into another object's memory, such as the driver's
                 // counters or agent proxies, and neither keeps that object alive nor stops its
                 // threads using it. A live object it points to, such as the driver's context,
                 // outlives it and keeps its own getters' rules
-                let points_into_live_memory = runs_native_threads
-                    && rt
-                        .pointee_wrapper()
-                        .is_some_and(|child| !child.runs_native_threads(cwrappers));
+                let points_into_live_memory =
+                    runs_native_threads && rt.pointee_wrapper().is_some_and(|child| !child.runs_native_threads());
                 let written_by_native_threads =
                     LIVE_SCALAR_FIELDS.contains(&(self.type_name.as_str(), field_name.as_str()));
                 let (field_unsafety, field_safety_docs) = match return_type.to_string().as_str() {
@@ -2399,19 +2385,18 @@ impl CWrapper {
         }
         if no_constructor {
             let type_name = format_ident!("{}", self.type_name);
-            let (zeroed_unsafety, zeroed_safety_docs) =
-                if !self.zeroed_is_valid(wrappers) && !self.is_output_slot(wrappers) {
-                    (
-                        quote! { unsafe },
-                        quote! {
-                            /// # Safety
-                            /// For handles with native methods, initialise the native state
-                            /// before calling those methods. Zeroed storage is not a connection.
-                        },
-                    )
-                } else {
-                    (quote! {}, quote! {})
-                };
+            let (zeroed_unsafety, zeroed_safety_docs) = if !self.zeroed_is_valid(wrappers) && !self.is_output_slot() {
+                (
+                    quote! { unsafe },
+                    quote! {
+                        /// # Safety
+                        /// For handles with native methods, initialise the native state
+                        /// before calling those methods. Zeroed storage is not a connection.
+                    },
+                )
+            } else {
+                (quote! {}, quote! {})
+            };
             let zeroed_impl = if self.has_invalid_zero() {
                 quote! {}
             } else {
@@ -2738,7 +2723,7 @@ impl CWrapper {
             });
         }
 
-        if self.has_default_method() && (self.zeroed_is_valid(wrappers) || self.is_output_slot(wrappers)) {
+        if self.has_default_method() && (self.zeroed_is_valid(wrappers) || self.is_output_slot()) {
             tests.push(quote! {
                 #[test]
                 #[file_serial(global)]
@@ -4740,7 +4725,7 @@ pub fn generate_rust_code(
                 }
             };
 
-            let default_value = if wrapper.zeroed_is_valid(wrappers) || wrapper.is_output_slot(wrappers) {
+            let default_value = if wrapper.zeroed_is_valid(wrappers) || wrapper.is_output_slot() {
                 quote! {
                     impl Default for #class_name<CResource<#type_name>> {
                         fn default() -> Self {
@@ -4817,7 +4802,7 @@ pub fn generate_rust_code(
     };
 
     // A live object's native threads may be writing it while a by-value copy reads it
-    let copy_out_impl = if wrapper.opaque || wrapper.runs_native_threads(wrappers) {
+    let copy_out_impl = if wrapper.opaque || wrapper.runs_native_threads() {
         quote! {}
     } else {
         quote! {
@@ -5504,10 +5489,41 @@ mod tests {
             let slots = bindings
                 .wrappers
                 .values()
-                .filter(|wrapper| wrapper.is_output_slot(&bindings.wrappers))
+                .filter(|wrapper| wrapper.is_output_slot())
                 .map(|wrapper| wrapper.type_name.as_str())
                 .collect_vec();
             assert_eq!(slots, ["aeron_buffer_claim_t"], "{file}");
+        }
+    }
+
+    /// The tables name types that exist, so a typo or a C rename cannot silently turn a
+    /// classification off, and a new native object that `start`s threads must be reviewed
+    #[test]
+    fn safety_tables_name_real_types() {
+        let types = ["client", "archive", "media-driver"].map(|file| {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{file}.rs"));
+            crate::parse_bindings(&path)
+        });
+        for (name, reason) in OUTPUT_SLOT_TYPES.iter().chain(NATIVE_THREAD_TYPES) {
+            assert!(!reason.is_empty(), "{name}");
+            assert!(
+                types.iter().any(|bindings| bindings.wrappers.contains_key(*name)),
+                "{name} is in no bindings file"
+            );
+        }
+        for bindings in &types {
+            for wrapper in bindings.wrappers.values() {
+                let starts = wrapper.is_native_object()
+                    && wrapper
+                        .methods
+                        .iter()
+                        .any(|method| method.struct_method_name == "start");
+                assert!(
+                    !starts || wrapper.runs_native_threads(),
+                    "{} has a native `start`: audit it and add it to NATIVE_THREAD_TYPES",
+                    wrapper.type_name
+                );
+            }
         }
     }
 
@@ -5694,7 +5710,7 @@ mod tests {
             let running = bindings
                 .wrappers
                 .values()
-                .filter(|wrapper| wrapper.runs_native_threads(&bindings.wrappers))
+                .filter(|wrapper| wrapper.runs_native_threads())
                 .map(|wrapper| wrapper.type_name.as_str())
                 .collect_vec();
             assert_eq!(running, expected, "{file}");
